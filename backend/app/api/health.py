@@ -25,7 +25,7 @@ def health_check(
 ) -> Dict[str, Any]:
     """Return real-time backend health, DuckDB table counts, and raw CSV status."""
     settings: Settings = request.app.state.settings
-    status_payload = db_manager.get_health_status()
+    status_payload = db_manager.get_health_status(require_raw_files=not settings.is_production)
     db_data = dict(status_payload["database"])
     raw_data = dict(status_payload["raw_data"])
     if settings.is_production:

@@ -189,7 +189,7 @@ class DuckDBManager:
                 ]
         return schemas
 
-    def get_health_status(self) -> Dict[str, Any]:
+    def get_health_status(self, require_raw_files: bool = True) -> Dict[str, Any]:
         """Check DuckDB reachability, loaded raw tables, and raw CSV presence."""
         raw_status = self.inspect_raw_files()
         db_exists = self.db_path.is_file()
@@ -229,8 +229,10 @@ class DuckDBManager:
                 db_info["error"] = str(exc)
 
         raw_ok = len(raw_status["missing_files"]) == 0
-        db_ok = db_info["connected"] and len(db_info["tables"]) == len(self.expected_files)
-        overall_ok = raw_ok and db_ok
+        db_ok = db_info["connected"] and set(self.expected_files.keys()).issubset(
+            db_info["tables"].keys()
+        )
+        overall_ok = db_ok and (raw_ok if require_raw_files else True)
 
         return {
             "status": "ok" if overall_ok else "degraded",

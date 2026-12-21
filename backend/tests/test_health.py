@@ -96,3 +96,133 @@ def test_root_endpoint_returns_metadata(tmp_path: Path) -> None:
     payload = response.json()
     assert payload["health"] == "/api/v1/health"
     assert payload["docs"] == "/docs"
+
+
+def test_health_production_ok_with_prebuilt_db_and_missing_csvs(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    db_path = tmp_path / "processed" / "prod.duckdb"
+    _write_minimal_raw_csvs(raw_dir)
+
+    manager = DuckDBManager(db_path=db_path, raw_data_dir=raw_dir)
+    assert manager.initialize_raw_tables(overwrite=True).success
+
+    empty_raw_dir = tmp_path / "no_raw_csvs"
+    empty_raw_dir.mkdir(parents=True, exist_ok=True)
+
+    settings = Settings(
+        environment="production",
+        raw_data_dir=empty_raw_dir,
+        duckdb_path=db_path,
+        processed_data_dir=tmp_path / "processed",
+        profiles_dir=tmp_path / "profiles",
+        auto_init_db=False,
+    )
+    app = create_app(settings)
+
+    with TestClient(app) as client:
+        response = client.get("/api/v1/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "ok"
+    assert payload["database"]["connected"] is True
+    assert payload["database"]["tables"]["orders"] == 1
+    assert payload["raw_data"]["present_count"] == 0
+    assert len(payload["raw_data"]["missing_files"]) == 7
+
+
+def test_health_production_degraded_when_db_missing_or_unreadable(tmp_path: Path) -> None:
+    empty_raw_dir = tmp_path / "no_raw_csvs"
+    empty_raw_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Missing DuckDB file
+    missing_db = tmp_path / "processed" / "missing.duckdb"
+    app_missing = create_app(
+        Settings(
+            environment="production",
+            raw_data_dir=empty_raw_dir,
+            duckdb_path=missing_db,
+            auto_init_db=False,
+        )
+    )
+    with TestClient(app_missing) as client:
+        r_missing = client.get("/api/v1/health")
+    assert r_missing.status_code == 200
+    assert r_missing.json()["status"] == "degraded"
+    assert r_missing.json()["database"]["exists"] is False
+
+    # 2. Unreadable/corrupt DuckDB file
+    corrupt_db = tmp_path / "processed" / "corrupt.duckdb"
+    corrupt_db.parent.mkdir(parents=True, exist_ok=True)
+    corrupt_db.write_text("not a valid duckdb file", encoding="utf-8")
+    app_corrupt = create_app(
+        Settings(
+            environment="production",
+            raw_data_dir=empty_raw_dir,
+            duckdb_path=corrupt_db,
+            auto_init_db=False,
+        )
+    )
+    with TestClient(app_corrupt) as client:
+        r_corrupt = client.get("/api/v1/health")
+    assert r_corrupt.status_code == 200
+    assert r_corrupt.json()["status"] == "degraded"
+    assert r_corrupt.json()["database"]["connected"] is False
+
+
+def test_health_production_degraded_when_required_tables_missing(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    db_path = tmp_path / "processed" / "partial.duckdb"
+    _write_minimal_raw_csvs(raw_dir)
+
+    manager = DuckDBManager(db_path=db_path, raw_data_dir=raw_dir)
+    assert manager.initialize_raw_tables(overwrite=True).success
+    with manager.connect(read_only=False) as conn:
+        conn.execute("DROP TABLE raw.orders")
+
+    empty_raw_dir = tmp_path / "no_raw_csvs"
+    empty_raw_dir.mkdir(parents=True, exist_ok=True)
+    app = create_app(
+        Settings(
+            environment="production",
+            raw_data_dir=empty_raw_dir,
+            duckdb_path=db_path,
+            auto_init_db=False,
+        )
+    )
+    with TestClient(app) as client:
+        response = client.get("/api/v1/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "degraded"
+    assert payload["database"]["connected"] is True
+    assert "orders" not in payload["database"]["tables"]
+
+
+def test_health_development_still_degraded_when_csvs_missing(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    db_path = tmp_path / "processed" / "dev.duckdb"
+    _write_minimal_raw_csvs(raw_dir)
+
+    manager = DuckDBManager(db_path=db_path, raw_data_dir=raw_dir)
+    assert manager.initialize_raw_tables(overwrite=True).success
+
+    empty_raw_dir = tmp_path / "no_raw_csvs"
+    empty_raw_dir.mkdir(parents=True, exist_ok=True)
+    app = create_app(
+        Settings(
+            environment="development",
+            raw_data_dir=empty_raw_dir,
+            duckdb_path=db_path,
+            auto_init_db=False,
+        )
+    )
+    with TestClient(app) as client:
+        response = client.get("/api/v1/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "degraded"
+    assert payload["database"]["connected"] is True
+    assert payload["raw_data"]["present_count"] == 0
