@@ -114,6 +114,7 @@ export default function AnalystPage() {
     authenticated: false,
     auth_required: false,
     access_code_required: false,
+    public_demo_mode: false,
     checked: false,
   });
   const [accessCode, setAccessCode] = useState("");
@@ -153,6 +154,7 @@ export default function AnalystPage() {
             authenticated: Boolean(s.authenticated),
             auth_required: Boolean(s.auth_required),
             access_code_required: Boolean(s.access_code_required),
+            public_demo_mode: Boolean(s.public_demo_mode),
             checked: true,
           });
         }
@@ -265,6 +267,16 @@ export default function AnalystPage() {
                 : "Tool-Grounded Mode (No LLM Key)"}
             </span>
 
+            {session.checked && session.public_demo_mode && session.authenticated && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-800 border-emerald-200"
+                title="Public Demo Mode: a restricted, signed HttpOnly session is active automatically with CSRF and rate-limit protections."
+              >
+                <ShieldCheck className="w-3 h-3" />
+                Public Demo · Protected Session
+              </span>
+            )}
+
             {latestModeBadge && (
               <span
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border ${
@@ -299,16 +311,23 @@ export default function AnalystPage() {
           onSubmit={unlockSession}
           className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap text-xs text-amber-900"
         >
-          <span className="inline-flex items-center gap-2 font-medium">
-            <Lock className="w-4 h-4 text-amber-700 shrink-0" />
-            AI Analyst session required. Enter the demo access code to start a secure HttpOnly session.
-          </span>
+          <div className="flex items-start gap-2.5 max-w-2xl">
+            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold text-amber-950">
+                AI Analyst Session Required (Judge &amp; Demo Access)
+              </div>
+              <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
+                All analytics dashboards are open without login. To protect live LLM quota, enter your Judge Demo Access Code (or Analyst Access Code) to start a signed, rate-limited <code className="px-1 py-0.5 rounded bg-amber-100/80 font-mono text-[10px]">HttpOnly</code> session.
+              </p>
+            </div>
+          </div>
           <div className="flex items-center gap-2">
             <input
               type="password"
               value={accessCode}
               onChange={(e) => setAccessCode(e.target.value)}
-              placeholder="Access code"
+              placeholder="Enter demo or access code"
               aria-label="Analyst access code"
               className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-brand-blue"
             />

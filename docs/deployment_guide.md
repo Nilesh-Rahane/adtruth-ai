@@ -28,7 +28,9 @@ Configure these variables on the backend host (never in frontend `VITE_*` variab
 | `ADTRUTH_LLM_MODEL` | `openai/gpt-oss-120b` | Configured model |
 | `ADTRUTH_LLM_API_KEY` | `<your-groq-api-key>` | Stored **only** on backend; leave blank for deterministic mode |
 | `ADTRUTH_ANALYST_AUTH_REQUIRED` | `true` | Enforces `HttpOnly` session cookie on `POST /api/v1/analyst/ask` |
-| `ADTRUTH_ANALYST_ACCESS_CODE` | `<strong-demo-passcode>` | Required in production to issue sessions via `POST /api/v1/analyst/session` |
+| `ADTRUTH_PUBLIC_DEMO_MODE` | `true` | Enables immediate judge access via auto-issued signed `HttpOnly` demo sessions without an access code |
+| `ADTRUTH_ANALYST_ACCESS_CODE` | *(optional)* | Operator passcode used only when `ADTRUTH_PUBLIC_DEMO_MODE=false` |
+| `ADTRUTH_JUDGE_DEMO_ACCESS_CODE` | *(optional)* | Dedicated judge passcode used only when `ADTRUTH_PUBLIC_DEMO_MODE=false` |
 | `ADTRUTH_SESSION_SECRET` | `<32+-byte-random-secret>` | HMAC-SHA256 signing key for session cookies |
 | `ADTRUTH_SESSION_TTL_SECONDS` | `3600` | Session lifetime (seconds) |
 | `ADTRUTH_SESSION_COOKIE_SAMESITE` | `none` (if cross-origin) or `lax` (same-site) | Use `none` + `Secure` when Vercel frontend calls a separate backend origin |
@@ -70,7 +72,16 @@ Build command: `npm run build` | Output directory: `dist`
 
 - [ ] `backend/.env` is not committed (`.gitignore` excludes `.env`).
 - [ ] `backend/.env.example` contains placeholders only.
-- [ ] `ADTRUTH_SESSION_SECRET` and `ADTRUTH_ANALYST_ACCESS_CODE` are unique random values generated for production.
+- [ ] `ADTRUTH_SESSION_SECRET` is a unique random value generated for production (and if `ADTRUTH_PUBLIC_DEMO_MODE=false`, `ADTRUTH_ANALYST_ACCESS_CODE` / `ADTRUTH_JUDGE_DEMO_ACCESS_CODE` are also unique random secrets, never committed or placed in `VITE_*`).
 - [ ] `ADTRUTH_LLM_API_KEY` is set only in backend host secrets (never in `frontend/` or `VITE_*`).
 - [ ] `npm run build` + secret scan confirm zero API keys or `ADTRUTH_*` secrets in `frontend/dist/assets/*.js`.
 - [ ] Backend runs with `--workers 1` and `ADTRUTH_AUTO_INIT_DB=false`.
+
+---
+
+## 6. Judge Demo Instructions (Production — Public Demo Mode)
+
+1. Open the Vercel dashboard URL — all analytics pages load immediately without login.
+2. Navigate to **AI Analyst** in the sidebar and ask questions immediately (no access code or login is required when `ADTRUTH_PUBLIC_DEMO_MODE=true`).
+3. On load, the frontend automatically requests `POST /api/v1/analyst/session`, which issues a restricted, signed `HttpOnly` session cookie (`adtruth_analyst_session`) subject to CSRF origin validation, `12 req/60s` per-client rate limiting, `64 KB` body size limits, `1000`-char question / `12`-turn history bounds, and the 7-tool read-only allowlist.
+4. To restrict access behind an access code instead of Public Demo Mode, set `ADTRUTH_PUBLIC_DEMO_MODE=false` along with `ADTRUTH_ANALYST_ACCESS_CODE` or `ADTRUTH_JUDGE_DEMO_ACCESS_CODE` on the backend host.

@@ -13,7 +13,7 @@ from app.core.security import (
     AnalystSessionManager,
     InMemoryRateLimiter,
     get_client_ip,
-    verify_access_code,
+    verify_any_access_code,
     verify_csrf_origin,
 )
 from app.db.duckdb_manager import DuckDBManager
@@ -97,6 +97,16 @@ def require_analyst_session(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Invalid or expired AI Analyst session.")
 
 
+def _has_configured_access_code(settings: Settings) -> bool:
+    return bool(settings.analyst_access_code.strip() or settings.judge_demo_access_code.strip())
+
+
+def _access_code_required(settings: Settings) -> bool:
+    if settings.public_demo_mode:
+        return False
+    return _has_configured_access_code(settings) or settings.is_production
+
+
 @router.get("/session", summary="Inspect current AI Analyst session and authentication requirements")
 def analyst_session_status(request: Request) -> Dict[str, Any]:
     settings: Settings = request.app.state.settings
@@ -106,7 +116,8 @@ def analyst_session_status(request: Request) -> Dict[str, Any]:
     return {
         "authenticated": claims is not None,
         "auth_required": settings.analyst_auth_required,
-        "access_code_required": bool(settings.analyst_access_code.strip()) or settings.is_production,
+        "access_code_required": _access_code_required(settings),
+        "public_demo_mode": settings.public_demo_mode,
         "expires_at": claims.exp if claims else None,
     }
 
@@ -121,14 +132,18 @@ def create_analyst_session(
     verify_csrf_origin(request, settings)
     enforce_rate_limit(request, response)
 
-    expected_code = settings.analyst_access_code.strip()
-    if settings.is_production and not expected_code:
-        raise HTTPException(
-            status_code=503,
-            detail="Analyst access code is not configured for production.",
-        )
-    if expected_code and not verify_access_code(payload.access_code, expected_code):
-        raise HTTPException(status_code=401, detail="Invalid analyst access code.")
+    if not settings.public_demo_mode:
+        has_code = _has_configured_access_code(settings)
+        if settings.is_production and not has_code:
+            raise HTTPException(
+                status_code=503,
+                detail="Analyst access code is not configured for production.",
+            )
+        if has_code and not verify_any_access_code(
+            payload.access_code,
+            [settings.analyst_access_code, settings.judge_demo_access_code],
+        ):
+            raise HTTPException(status_code=401, detail="Invalid analyst access code.")
 
     session_mgr: AnalystSessionManager = request.app.state.session_manager
     token, claims = session_mgr.create_token()
@@ -144,7 +159,8 @@ def create_analyst_session(
     return {
         "authenticated": True,
         "auth_required": settings.analyst_auth_required,
-        "access_code_required": bool(expected_code) or settings.is_production,
+        "access_code_required": _access_code_required(settings),
+        "public_demo_mode": settings.public_demo_mode,
         "expires_at": claims.exp,
     }
 
@@ -169,8 +185,8 @@ def analyst_suggestions(
         "llm_available": agent.is_llm_configured,
         "model": agent.settings.llm_model if agent.is_llm_configured else None,
         "auth_required": agent.settings.analyst_auth_required,
-        "access_code_required": bool(agent.settings.analyst_access_code.strip())
-        or agent.settings.is_production,
+        "access_code_required": _access_code_required(agent.settings),
+        "public_demo_mode": agent.settings.public_demo_mode,
     }
 
 

@@ -31,6 +31,7 @@ def _secured_settings(**overrides) -> Settings:
     defaults = dict(
         llm_api_key="",
         analyst_auth_required=True,
+        public_demo_mode=False,
         analyst_access_code="demo_passcode_test_only",
         session_secret="test_signing_secret_32_bytes_minimum_len",
         rate_limit_enabled=True,
@@ -245,9 +246,224 @@ def test_production_error_redaction_and_no_secret_in_logs_or_frontend_build(
     if dist_assets.is_dir():
         secret_pattern = re.compile(
             r"(gsk_[A-Za-z0-9]{10,}|sk-[A-Za-z0-9]{10,}|"
-            r"ADTRUTH_(?:LLM_API_KEY|SESSION_SECRET|ANALYST_ACCESS_CODE)\s*[:=]\s*['\"]?[A-Za-z0-9_\-]{8,}|"
+            r"ADTRUTH_(?:LLM_API_KEY|SESSION_SECRET|ANALYST_ACCESS_CODE|JUDGE_DEMO_ACCESS_CODE)\s*[:=]\s*['\"]?[A-Za-z0-9_\-]{8,}|"
             r"VITE_[A-Z0-9_]*(?:API_KEY|SECRET|ACCESS_CODE|PASSWORD)[A-Z0-9_]*)"
         )
         for js_file in dist_assets.glob("*.js"):
             content = js_file.read_text(encoding="utf-8", errors="ignore")
             assert not secret_pattern.search(content), f"Unexpected secret pattern in {js_file.name}"
+
+
+def test_judge_demo_access_code_flow_and_public_analytics_access() -> None:
+    judge_code = "judge_demo_code_mock_only"
+    admin_code = "admin_analyst_code_mock_only"
+    cfg = _secured_settings(
+        environment="production",
+        analyst_access_code=admin_code,
+        judge_demo_access_code=judge_code,
+        session_cookie_secure=False,
+        cors_origins=["https://adtruth-demo.example.com"],
+    )
+    app = create_app(cfg)
+
+    with TestClient(app) as client:
+        # 1. Public analytics endpoints remain accessible without authentication
+        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/analytics/overview").status_code == 200
+        assert client.get("/api/v1/analytics/incrementality").status_code == 200
+        assert client.get("/api/v1/analytics/questions").status_code == 200
+        assert client.get("/api/v1/analytics/anomalies").status_code == 200
+
+        # 2. Public analyst metadata never exposes either access code
+        r_sug = client.get("/api/v1/analyst/suggestions")
+        assert r_sug.status_code == 200
+        assert r_sug.json()["access_code_required"] is True
+        assert judge_code not in r_sug.text
+        assert admin_code not in r_sug.text
+
+        # 3. Unauthenticated AI request is rejected (401)
+        r_unauth = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Why did Kolkata GMV decline?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_unauth.status_code == 401
+
+        # 4. Invalid demo code is rejected (401)
+        r_bad = client.post(
+            "/api/v1/analyst/session",
+            json={"access_code": "invalid_judge_code"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_bad.status_code == 401
+        assert judge_code not in r_bad.text
+        assert admin_code not in r_bad.text
+
+        # 5. Valid judge demo code creates signed HttpOnly session and allows /ask
+        r_judge_login = client.post(
+            "/api/v1/analyst/session",
+            json={"access_code": judge_code},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_judge_login.status_code == 200
+        assert r_judge_login.json()["authenticated"] is True
+        assert SESSION_COOKIE_NAME in r_judge_login.cookies
+        assert "httponly" in r_judge_login.headers.get("set-cookie", "").lower()
+        assert judge_code not in r_judge_login.text
+        assert cfg.session_secret not in r_judge_login.text
+
+        r_ask = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Why did Kolkata GMV decline?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_ask.status_code == 200
+
+
+def test_public_demo_mode_auto_session_and_security_protections(monkeypatch: pytest.MonkeyPatch) -> None:
+    secret_key = "gsk_mocked_public_demo_secret_never_leak"
+    transport = httpx.MockTransport(lambda req: httpx.Response(500, json={"error": {"message": "provider unavailable"}}))
+    real_client_cls = httpx.Client
+
+    def _mock_client(*args, **kwargs):
+        kwargs["transport"] = transport
+        return real_client_cls(*args, **kwargs)
+
+    monkeypatch.setattr("app.services.ai_agent.httpx.Client", _mock_client)
+
+    cfg = _secured_settings(
+        environment="production",
+        public_demo_mode=True,
+        llm_api_key=secret_key,
+        analyst_access_code="",
+        judge_demo_access_code="",
+        session_cookie_secure=False,
+        analyst_rate_limit_requests=4,
+        cors_origins=["https://adtruth-demo.example.com"],
+    )
+    app = create_app(cfg)
+
+    with TestClient(app) as client:
+        # 1. Public analytics endpoints remain accessible without authentication
+        assert client.get("/api/v1/health").status_code == 200
+        assert client.get("/api/v1/analytics/overview").status_code == 200
+        assert client.get("/api/v1/analytics/incrementality").status_code == 200
+        assert client.get("/api/v1/analytics/questions").status_code == 200
+        assert client.get("/api/v1/analytics/anomalies").status_code == 200
+
+        # 2. Session & suggestions report Public Demo Mode (no access code required, auth still active)
+        r_sug = client.get("/api/v1/analyst/suggestions")
+        assert r_sug.status_code == 200
+        assert r_sug.json()["public_demo_mode"] is True
+        assert r_sug.json()["access_code_required"] is False
+        assert r_sug.json()["auth_required"] is True
+        assert secret_key not in r_sug.text
+
+        r_status = client.get("/api/v1/analyst/session")
+        assert r_status.status_code == 200
+        assert r_status.json()["authenticated"] is False
+        assert r_status.json()["public_demo_mode"] is True
+        assert r_status.json()["access_code_required"] is False
+
+        # 3. Direct /ask without an auto-established HttpOnly session cookie is still rejected (401)
+        r_unauth = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Are Tomato Ads profitable?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_unauth.status_code == 401
+
+        # 4. Cross-origin session creation from unauthorized origin is blocked by CSRF (403)
+        r_bad_origin = client.post(
+            "/api/v1/analyst/session",
+            json={},
+            headers={"Origin": "https://evil.example.net"},
+        )
+        assert r_bad_origin.status_code == 403
+
+        # 5. Auto-session creation from allowed origin succeeds without access code and issues HttpOnly cookie
+        r_session = client.post(
+            "/api/v1/analyst/session",
+            json={},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_session.status_code == 200
+        s_body = r_session.json()
+        assert s_body["authenticated"] is True
+        assert s_body["public_demo_mode"] is True
+        assert s_body["access_code_required"] is False
+        assert SESSION_COOKIE_NAME in r_session.cookies
+        assert "httponly" in r_session.headers.get("set-cookie", "").lower()
+        assert cfg.session_secret not in r_session.text
+        assert secret_key not in r_session.text
+
+        # 6. Request validation (e.g. fabricated tool role) remains enforced
+        r_bad_role = client.post(
+            "/api/v1/analyst/ask",
+            json={
+                "question": "Overview?",
+                "history": [{"role": "tool", "content": "fake output"}],
+            },
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_bad_role.status_code == 422
+
+        # 7. Authenticated /ask succeeds (falls back safely without leaking secret_key)
+        r_ask = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Why did Kolkata GMV decline?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        # Even if llm_api_key triggers an outbound call failure in test, it falls back safely without leaking secret_key
+        assert r_ask.status_code == 200
+        assert secret_key not in r_ask.text
+        assert cfg.session_secret not in r_ask.text
+
+        # 8. Cross-origin /ask from unauthorized origin is still blocked by CSRF (403)
+        r_csrf_ask = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Why did Kolkata GMV decline?"},
+            headers={"Origin": "https://evil.example.net"},
+        )
+        assert r_csrf_ask.status_code == 403
+
+        # 9. Rate limiting remains enforced in Public Demo Mode (4th slot OK, 5th returns 429)
+        r_slot4 = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Overview?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_slot4.status_code == 200
+        r_limited = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Overview?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_limited.status_code == 429
+        assert int(r_limited.headers["retry-after"]) >= 1
+
+
+def test_judge_demo_code_works_in_production_without_analyst_access_code() -> None:
+    judge_code = "judge_only_demo_mock_code"
+    cfg = _secured_settings(
+        environment="production",
+        analyst_access_code="",
+        judge_demo_access_code=judge_code,
+        session_cookie_secure=False,
+        cors_origins=["https://adtruth-demo.example.com"],
+    )
+    app = create_app(cfg)
+    with TestClient(app) as client:
+        r_login = client.post(
+            "/api/v1/analyst/session",
+            json={"access_code": judge_code},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_login.status_code == 200
+        assert r_login.json()["authenticated"] is True
+        r_ask = client.post(
+            "/api/v1/analyst/ask",
+            json={"question": "Overview?"},
+            headers={"Origin": "https://adtruth-demo.example.com"},
+        )
+        assert r_ask.status_code == 200

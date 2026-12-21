@@ -123,6 +123,17 @@ Copy `backend/.env.example` to `backend/.env` (`ADTRUTH_LLM_API_KEY` is empty by
 | `ADTRUTH_LLM_MODEL` | `openai/gpt-oss-120b` | Model identifier sent to provider |
 | `ADTRUTH_LLM_API_KEY` | *(empty)* | Optional API key; leave blank for deterministic tool-grounded mode |
 | `ADTRUTH_LLM_TIMEOUT_SECONDS` | `30` | HTTP client timeout in seconds |
+| `ADTRUTH_ANALYST_AUTH_REQUIRED` | `true` | Requires signed `HttpOnly` session cookie on `POST /api/v1/analyst/ask` |
+| `ADTRUTH_PUBLIC_DEMO_MODE` | `true` | Enables immediate judge access via auto-issued signed `HttpOnly` demo sessions without an access code |
+| `ADTRUTH_ANALYST_ACCESS_CODE` | *(empty)* | Optional operator access code when `ADTRUTH_PUBLIC_DEMO_MODE=false` |
+| `ADTRUTH_JUDGE_DEMO_ACCESS_CODE` | *(empty)* | Optional judge access code when `ADTRUTH_PUBLIC_DEMO_MODE=false` |
+
+### Public Demo Mode & Security Architecture
+
+- **Public Analytics:** All 7 analytical dashboard views (`Overview`, `Incrementality`, `Campaign Analytics`, `City Performance`, `Anomaly Detective`, `Business Questions`, `Reports`) are accessible without authentication.
+- **Immediate Judge Access (`ADTRUTH_PUBLIC_DEMO_MODE=true`):** Opening **AI Analyst** automatically establishes a restricted, signed `HttpOnly` session cookie (`adtruth_analyst_session`) with no login or access code prompt.
+- **Preserved Protections:** `POST /api/v1/analyst/ask` still enforces signed `HttpOnly` session verification, CSRF `Origin`/`Referer` validation, per-client rate limiting, request/history bounds, and the 7-tool read-only allowlist. The backend LLM API key is never exposed to the browser.
+- **Optional Lockdown:** Set `ADTRUTH_PUBLIC_DEMO_MODE=false` with `ADTRUTH_ANALYST_ACCESS_CODE` (or `ADTRUTH_JUDGE_DEMO_ACCESS_CODE`) to require an access code before issuing sessions.
 
 ### 2. Backend Setup & Run
 

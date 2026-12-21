@@ -11,7 +11,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Dict, Optional, Tuple
+from typing import Deque, Dict, Optional, Sequence, Tuple
 
 from fastapi import HTTPException, Request
 
@@ -148,3 +148,18 @@ def verify_access_code(provided: Optional[str], expected: str) -> bool:
     if not provided or not isinstance(provided, str):
         return False
     return hmac.compare_digest(provided.strip().encode("utf-8"), expected.strip().encode("utf-8"))
+
+
+def verify_any_access_code(provided: Optional[str], expected_codes: Sequence[str]) -> bool:
+    """Constant-time comparison against one or more configured analyst/judge access codes."""
+    candidates = [code.strip() for code in expected_codes if code and code.strip()]
+    if not candidates:
+        return True
+    if not provided or not isinstance(provided, str):
+        return False
+    provided_bytes = provided.strip().encode("utf-8")
+    matched = False
+    for candidate in candidates:
+        if hmac.compare_digest(provided_bytes, candidate.encode("utf-8")):
+            matched = True
+    return matched

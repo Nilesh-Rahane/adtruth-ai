@@ -58,7 +58,9 @@ class Settings(BaseSettings):
 
     # Analyst authentication, session, rate limiting & security headers
     analyst_auth_required: bool = True
+    public_demo_mode: bool = True
     analyst_access_code: str = ""
+    judge_demo_access_code: str = ""
     session_secret: str = ""
     session_ttl_seconds: int = 3600
     session_cookie_samesite: str = "lax"
