@@ -9,14 +9,15 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.api_client import AdTruthApiClient, ApiClientError
-from src.formatters import format_ci, format_inr, format_number, format_pct, format_roas
-from src.theme import BLUE_600, NAVY_900, TEAL_600, apply_plotly_theme, render_kpi_card, render_page_header
+from src.formatters import format_ci, format_inr, format_inr_compact, format_number, format_pct, format_roas
+from src.theme import CYAN_500, NAVY_900, TEAL_600, apply_plotly_theme, render_hero_section, render_kpi_card
 
 
 def render(client: AdTruthApiClient) -> None:
-    render_page_header(
-        "Executive Overview",
-        "26-week platform performance comparing observational last-click attribution against causal staggered DiD incrementality.",
+    render_hero_section(
+        brand="AdTruth AI",
+        title="Know What Your Advertising Actually Delivers.",
+        subtitle="AI-powered restaurant advertising intelligence and causal measurement.",
     )
 
     try:
@@ -54,89 +55,130 @@ def render(client: AdTruthApiClient) -> None:
     causal: Dict[str, Any] = data.get("causal_incrementality") or {}
     is_filtered = bool((data.get("applied_filters") or {}).get("is_filtered"))
 
-    st.info(
-        "**Observational vs. Causal Distinction:** Observational click-attributed ROAS (24h last-click) counts organic "
-        "and repeat orders from higher-rated Boost adopters. Causal Incremental ROAS (Callaway & Sant'Anna staggered DiD) "
-        "measures net lift vs. within-city never-treated controls across the full 26-week panel."
+    gmv_val = summary.get("filtered_delivered_gmv_inr")
+    spend_val = summary.get("filtered_ad_spend_inr")
+    total_rest = summary.get("total_restaurants")
+    boost_rest = summary.get("boost_restaurants") or 0
+    adopt_pct = (boost_rest / total_rest * 100.0) if total_rest else None
+
+    obs_roas = causal.get("observational_click_attributed_roas_24h")
+    if not is_filtered and isinstance(sem.get("click_attributed_roas"), dict):
+        obs_roas = sem["click_attributed_roas"].get("value", obs_roas)
+    iroas_obj = causal.get("incremental_roas") or {}
+    iroas_est = iroas_obj.get("estimate")
+    iroas_lo = iroas_obj.get("ci_95_low")
+    iroas_hi = iroas_obj.get("ci_95_high")
+    inc_ord = causal.get("incremental_orders") or {}
+    inc_gmv = causal.get("incremental_gmv_inr") or {}
+
+    # Concise analytical summary below the hero
+    st.markdown(
+        f"**Executive Summary:** Across **{format_number(total_rest)} restaurants** and "
+        f"**{format_number(summary.get('delivered_orders'))} delivered orders** "
+        f"({format_inr_compact(gmv_val)} GMV; {format_inr_compact(spend_val)} ad spend), "
+        f"Boost adds **+{format_number(inc_ord.get('estimate'))} incremental orders** "
+        f"({format_inr_compact(inc_gmv.get('estimate'))} incremental GMV), but causal Incremental ROAS is "
+        f"**{format_roas(iroas_est, 4)}** versus **{format_roas(obs_roas, 2)}** observational last-click ROAS."
     )
 
-    # Row 1: Core Financial & Causal KPIs
+    # Row 1: 4 Signature KPI Cards
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         render_kpi_card(
-            "Delivered GMV",
-            format_inr(summary.get("filtered_delivered_gmv_inr")),
-            f"{format_number(summary.get('delivered_orders'))} delivered orders",
+            "GMV",
+            format_inr_compact(gmv_val),
+            f"{format_inr(gmv_val)} · {format_number(summary.get('delivered_orders'))} orders",
             scope="Filtered View" if is_filtered else "Full Panel",
+            icon="₹",
         )
     with c2:
         render_kpi_card(
-            "Ad Spend",
-            format_inr(summary.get("filtered_ad_spend_inr")),
-            f"{format_number(summary.get('total_clicks'))} clicks",
+            "Advertising Spend",
+            format_inr_compact(spend_val),
+            f"{format_inr(spend_val, 2)} · {format_number(summary.get('total_clicks'))} clicks",
             scope="Filtered View" if is_filtered else "Full Panel",
+            icon="📣",
         )
     with c3:
-        obs_roas = causal.get("observational_click_attributed_roas_24h")
-        if not is_filtered and isinstance(sem.get("click_attributed_roas"), dict):
-            obs_roas = sem["click_attributed_roas"].get("value", obs_roas)
         render_kpi_card(
-            "Observational ROAS (24h)",
-            format_roas(obs_roas),
-            "Non-causal last-click (no CI)",
-            scope="Full Panel",
+            "Restaurants",
+            format_number(total_rest),
+            f"{format_number(boost_rest)} Boost ({format_pct(adopt_pct, 1, already_percent=True)}) · {format_number(summary.get('total_campaigns'))} campaigns",
+            scope="Filtered View" if is_filtered else "Full Panel",
+            icon="🍽",
         )
     with c4:
-        iroas_obj = causal.get("incremental_roas")
         render_kpi_card(
-            "Causal Incremental ROAS",
-            format_roas((iroas_obj or {}).get("estimate")),
+            "Causal iROAS",
+            format_roas(iroas_est, 4),
             format_ci(iroas_obj, decimals=4, unit="x"),
             scope="Full Panel",
+            icon="⚖",
         )
 
-    st.markdown("<div style='height:0.65rem'></div>", unsafe_allow_html=True)
+    # Signature Business Insight Comparison
+    ci_str = (
+        f"{float(iroas_lo):.4f}x–{float(iroas_hi):.4f}x"
+        if isinstance(iroas_lo, (int, float)) and isinstance(iroas_hi, (int, float))
+        else "Unavailable"
+    )
+    st.markdown(
+        f"""
+        <div class="insight-panel">
+            <div class="insight-eyebrow">Signature Business Insight · Attribution vs. Causal Incrementality</div>
+            <div class="insight-grid">
+                <div class="insight-stat">
+                    <div class="insight-stat-label">Observational ROAS (24h Last-Click)</div>
+                    <div class="insight-stat-val">{format_roas(obs_roas, 2)}</div>
+                </div>
+                <div class="insight-stat insight-stat-causal">
+                    <div class="insight-stat-label">Causal Incremental ROAS (CS-DiD)</div>
+                    <div class="insight-stat-val">{format_roas(iroas_est, 4)}</div>
+                </div>
+                <div class="insight-stat insight-stat-causal">
+                    <div class="insight-stat-label">95% Confidence Interval</div>
+                    <div class="insight-stat-val">{ci_str}</div>
+                </div>
+            </div>
+            <p class="insight-copy">
+                <strong>Attributed performance does not necessarily represent incremental advertising impact.</strong>
+                Click-attributed ROAS ({format_roas(obs_roas, 2)}) credits ads for organic and repeat orders from already higher-rated,
+                higher-volume Boost adopters. Within-city staggered DiD isolates true causal lift at <strong>{format_roas(iroas_est, 4)}</strong>
+                with a 95% CI spanning break-even (<strong>{ci_str}</strong>), meaning net profitability above 1.0x is not statistically established.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    # Row 2: Incremental Volume & Adoption KPIs
-    k1, k2, k3, k4 = st.columns(4)
+    # Row 2: Secondary Causal Volume & Business Health KPIs
+    k1, k2, k3 = st.columns(3)
     with k1:
-        inc_ord = causal.get("incremental_orders")
         render_kpi_card(
-            "Incremental Orders (DiD)",
-            f"+{format_number((inc_ord or {}).get('estimate'))}",
+            "Incremental Orders (CS-DiD)",
+            f"+{format_number(inc_ord.get('estimate'))}",
             format_ci(inc_ord, decimals=0),
             scope="Full Panel",
         )
     with k2:
-        inc_gmv = causal.get("incremental_gmv_inr")
         render_kpi_card(
-            "Incremental GMV (DiD)",
-            format_inr((inc_gmv or {}).get("estimate")),
+            "Incremental GMV (CS-DiD)",
+            format_inr_compact(inc_gmv.get("estimate")),
             format_ci(inc_gmv, decimals=0, currency_inr=True),
             scope="Full Panel",
         )
     with k3:
-        boost_n = summary.get("boost_restaurants") or 0
-        total_n = summary.get("total_restaurants") or 0
-        adopt_pct = (boost_n / total_n * 100.0) if total_n else None
-        render_kpi_card(
-            "Boost Adoption",
-            f"{format_number(boost_n)} / {format_number(total_n)}",
-            f"{format_pct(adopt_pct, 1, already_percent=True)} restaurants · {format_number(summary.get('total_campaigns'))} campaigns",
-            scope="Filtered View" if is_filtered else "Full Panel",
-        )
-    with k4:
         aov_val = (sem.get("average_order_value") or {}).get("value")
         ctr_val = (sem.get("ctr") or {}).get("value")
         fail_val = (sem.get("payment_failure_rate") or {}).get("value")
         render_kpi_card(
-            "Business Health (Full Panel)",
+            "Platform Unit Economics",
             f"AOV {format_inr(aov_val, 2)}",
-            f"Viewable CTR {format_pct(ctr_val)} · Pay Fail {format_pct(fail_val)}",
+            f"Viewable CTR {format_pct(ctr_val)} · Payment Fail {format_pct(fail_val)}",
             scope="Full Panel",
         )
 
-    st.markdown("<div style='height:0.75rem'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:0.6rem'></div>", unsafe_allow_html=True)
 
     # Charts
     weekly: List[Dict[str, Any]] = data.get("weekly_trend") or []
@@ -156,7 +198,7 @@ def render(client: AdTruthApiClient) -> None:
                     y=df_w["delivered_gmv_inr"],
                     name="Delivered GMV (₹)",
                     marker_color=colors,
-                    opacity=0.88,
+                    opacity=0.90,
                 )
             )
             fig.add_trace(
@@ -165,14 +207,14 @@ def render(client: AdTruthApiClient) -> None:
                     y=df_w["ad_spend_inr"],
                     name="Ad Spend (₹)",
                     yaxis="y2",
-                    line=dict(color=TEAL_600, width=2.5),
+                    line=dict(color=TEAL_600, width=2.6),
                     mode="lines+markers",
                 )
             )
             fig = apply_plotly_theme(
                 fig,
                 title="Weekly Delivered GMV vs. Ad Spend (Amber = Kolkata W21 Incident)",
-                height=370,
+                height=375,
             )
             fig.update_layout(
                 yaxis=dict(title="Delivered GMV (₹)", automargin=True),
@@ -188,21 +230,15 @@ def render(client: AdTruthApiClient) -> None:
             data=[
                 go.Bar(
                     x=["Click-Attributed (24h)", "Causal iROAS (CS-DiD)"],
-                    y=[
-                        float(obs_roas or 0.0),
-                        float((iroas_obj or {}).get("estimate") or 0.0),
-                    ],
-                    marker_color=[BLUE_600, TEAL_600],
-                    text=[
-                        format_roas(obs_roas),
-                        format_roas((iroas_obj or {}).get("estimate"), 4),
-                    ],
+                    y=[float(obs_roas or 0.0), float(iroas_est or 0.0)],
+                    marker_color=[CYAN_500, TEAL_600],
+                    text=[format_roas(obs_roas, 2), format_roas(iroas_est, 4)],
                     textposition="outside",
                 )
             ]
         )
         fig_roas.add_hline(y=1.0, line_dash="dash", line_color="#64748B", annotation_text="Break-even (1.0x)")
-        fig_roas = apply_plotly_theme(fig_roas, title="Attribution vs. Causal Incrementality (x)", height=370)
+        fig_roas = apply_plotly_theme(fig_roas, title="Attribution vs. Causal Incrementality (x)", height=375)
         fig_roas.update_yaxes(title="ROAS (x)", range=[0, max(3.7, float(obs_roas or 0) + 0.5)])
         st.plotly_chart(fig_roas, use_container_width=True)
 

@@ -20,6 +20,23 @@ def format_inr(value: Any, decimals: int = 0) -> str:
     return f"{sign}₹{abs_num:,.{decimals}f}"
 
 
+def format_inr_compact(value: Any) -> str:
+    """Format INR dynamically in Indian numbering units (Cr / L) without hardcoding."""
+    if value is None or isinstance(value, bool):
+        return "Unavailable"
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return "Unavailable"
+    sign = "−" if num < 0 else ""
+    abs_num = abs(num)
+    if abs_num >= 1e7:
+        return f"{sign}₹{abs_num / 1e7:,.2f} Cr"
+    if abs_num >= 1e5:
+        return f"{sign}₹{abs_num / 1e5:,.2f} L"
+    return f"{sign}₹{abs_num:,.0f}"
+
+
 def format_number(value: Any, decimals: int = 0) -> str:
     if value is None or isinstance(value, bool):
         return "Unavailable"

@@ -42,8 +42,11 @@ def main() -> None:
         st.markdown(
             """
             <div class="sidebar-brand">
-                <p class="sidebar-brand-title">AdTruth AI</p>
-                <p class="sidebar-brand-sub">Causal Ad Incrementality Platform</p>
+                <div class="sidebar-brand-row">
+                    <span class="sidebar-logo-mark">AT</span>
+                    <p class="sidebar-brand-title">AdTruth AI</p>
+                </div>
+                <p class="sidebar-brand-sub">Causal Advertising Intelligence</p>
             </div>
             """,
             unsafe_allow_html=True,
