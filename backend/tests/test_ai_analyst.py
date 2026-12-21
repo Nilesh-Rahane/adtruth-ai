@@ -312,6 +312,7 @@ def test_groq_mocked_blocks_disallowed_tool_from_llm() -> None:
     "status_code,error_body,expected_fragment",
     [
         (401, {"error": {"code": "invalid_api_key", "message": "bad gsk_secret"}}, "HTTP 401 [invalid_api_key]"),
+        (413, {"error": {"code": "rate_limit_exceeded", "message": "request too large"}}, "HTTP 413 [rate_limit_exceeded]"),
         (429, {"error": {"code": "rate_limit_exceeded", "message": "slow down"}}, "HTTP 429 [rate_limit_exceeded]"),
         (500, {"error": {"type": "server_error", "message": "oops"}}, "HTTP 500 [server_error]"),
     ],
@@ -356,6 +357,395 @@ def test_groq_mocked_timeout_falls_back_safely() -> None:
     assert res["llm_available"] is False
     assert "timed out" in res["llm_notice"].lower()
     assert groq_cfg.llm_api_key not in json.dumps(res)
+
+
+def test_compact_tool_serialization_preserves_cis_and_deduplicates_calls() -> None:
+    """Verify oversized tool outputs are compacted for LLM without losing CIs, and duplicate calls are cached."""
+    _, toolkit = _build_toolkit()
+    groq_cfg = _groq_settings()
+    captured_requests: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        captured_requests.append(payload)
+        if len(captured_requests) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {"id": "c1", "type": "function", "function": {"name": "get_anomalies", "arguments": "{}"}},
+                                    {"id": "c2", "type": "function", "function": {"name": "get_incrementality", "arguments": "{}"}},
+                                    {"id": "c3", "type": "function", "function": {"name": "get_campaign_metrics", "arguments": json.dumps({"limit": 100})}},
+                                    # Duplicate call to get_anomalies with identical args
+                                    {"id": "c4", "type": "function", "function": {"name": "get_anomalies", "arguments": "{}"}},
+                                ],
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "Incremental ROAS is 0.9973x (95% CI [0.7559, 1.2745]).",
+                        }
+                    }
+                ]
+            },
+        )
+
+    long_history = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"Turn {i}: " + ("x" * 3000)}
+        for i in range(8)
+    ]
+    agent = AdTruthAnalystAgent(
+        settings=groq_cfg,
+        toolkit=toolkit,
+        http_transport=httpx.MockTransport(handler),
+    )
+    res = agent.ask("Compare Kolkata anomaly and incrementality", history=long_history)
+    assert res["mode"] == "llm_tool_calling"
+    assert res["grounding_audit"]["verified"] is True
+    assert res["grounding_audit"]["verified_ci_count"] == 1
+
+    # Second request should have compacted tool payloads + cached duplicate + trimmed history
+    req2 = captured_requests[1]
+    tool_msgs = {m["tool_call_id"]: json.loads(m["content"]) for m in req2["messages"] if m.get("role") == "tool"}
+
+    # Duplicate tool call c4 sent tiny cached marker instead of full 18KB+ payload
+    assert tool_msgs["c4"]["cached"] is True
+    assert len(json.dumps(tool_msgs["c4"])) < 200
+
+    # Oversized raw arrays omitted from get_anomalies, while kolkata_causal_sensitivity & CIs preserved
+    assert len(json.dumps(tool_msgs["c1"], separators=(",", ":"))) < 9500
+    assert "non_identical_groups" not in tool_msgs["c1"]["audit_findings"]["duplicate_orders"]
+    assert tool_msgs["c1"]["kolkata_causal_sensitivity"]["kolkata_only_diagnostics"]["total_attempts_all_weeks"]["ci_95_low"] is not None
+
+    # get_incrementality preserves headline CI, methodology, and kolkata_sensitivity while compacting city_heterogeneity
+    assert len(json.dumps(tool_msgs["c2"], separators=(",", ":"))) < 15000
+    assert tool_msgs["c2"]["headline_incrementality"]["incremental_roas"]["ci_95_low"] == pytest.approx(0.7559, abs=0.0001)
+    assert tool_msgs["c2"]["headline_incrementality"]["incremental_roas"]["ci_95_high"] == pytest.approx(1.2745, abs=0.0001)
+    assert tool_msgs["c2"]["methodology"] == toolkit.execute("get_incrementality")["methodology"]
+
+    # get_campaign_metrics capped at 10 rows for LLM context
+    assert len(tool_msgs["c3"]["campaigns"]) == 10
+    assert tool_msgs["c3"]["llm_campaign_row_cap"]["total_returned"] == 100
+
+    # Duplicate call was not re-executed in tools_used
+    assert [t["tool"] for t in res["tools_used"]] == ["get_anomalies", "get_incrementality", "get_campaign_metrics"]
+
+    # History was trimmed by budget manager so total prompt stays far below raw uncompacted size (>80k chars)
+    total_chars = len(json.dumps(req2["messages"], separators=(",", ":")))
+    assert total_chars < 35000
+    prior_turns = [
+        m for m in req2["messages"][1:]
+        if m.get("role") in {"user", "assistant"} and "tool_calls" not in m and m.get("content") != "Compare Kolkata anomaly and incrementality"
+    ]
+    assert len(prior_turns) == 0
+
+
+def test_groq_http_413_mid_loop_falls_back_safely_without_leaking_secret() -> None:
+    """Verify HTTP 413 rate_limit_exceeded after tool calls falls back cleanly to verified deterministic mode."""
+    _, toolkit = _build_toolkit()
+    groq_cfg = _groq_settings()
+    turn = {"n": 0}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        turn["n"] += 1
+        if turn["n"] == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": None,
+                                "tool_calls": [
+                                    {"id": "c1", "type": "function", "function": {"name": "get_incrementality", "arguments": "{}"}}
+                                ],
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            413,
+            json={"error": {"code": "rate_limit_exceeded", "message": "Request too large for TPM limit"}},
+        )
+
+    agent = AdTruthAnalystAgent(
+        settings=groq_cfg,
+        toolkit=toolkit,
+        http_transport=httpx.MockTransport(handler),
+    )
+    res = agent.ask("Are Tomato Ads actually profitable?")
+    assert res["mode"] == "tool_grounded_fallback"
+    assert res["llm_available"] is False
+    assert "HTTP 413 [rate_limit_exceeded]" in res["llm_notice"]
+    assert groq_cfg.llm_api_key not in json.dumps(res)
+    assert res["grounding_audit"]["verified"] is True
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The 95% CI spans 0.7559–1.2745 for Incremental ROAS.",
+        "The 95% CI ranges from 0.7559 to 1.2745 for Incremental ROAS.",
+        "The 95% confidence interval is between 0.7559 and 1.2745.",
+        "Incremental ROAS is 0.9973x (95% confidence interval falls between 0.7559x and 1.2745x).",
+        "| Metric | Value |\n|---|---|\n| 95% CI | 0.7559–1.2745 |",
+    ],
+)
+def test_grounding_counts_verified_ci_across_prose_and_kv_tables(answer: str) -> None:
+    """Verify natural LLM CI phrasing and key-value tables increment verified_ci_count."""
+    _, toolkit = _build_toolkit()
+    raw_outputs = {"get_incrementality": toolkit.execute("get_incrementality")}
+    audit = audit_statistical_grounding(answer, raw_outputs)
+    assert audit["verified"] is True
+    assert audit["verified_ci_count"] == 1
+    assert audit["ungrounded_ci_claims"] == []
+
+
+def test_grounding_never_counts_unverified_or_missing_ci_as_verified() -> None:
+    """Ensure fabricated or point-only CIs are flagged and not counted in verified_ci_count."""
+    _, toolkit = _build_toolkit()
+    raw_outputs = {"get_incrementality": toolkit.execute("get_incrementality")}
+    answer = "The 95% CI spans 0.5000–1.5000 for Incremental ROAS."
+    audit = audit_statistical_grounding(answer, raw_outputs)
+    assert audit["verified"] is False
+    assert audit["verified_ci_count"] == 0
+    assert len(audit["ungrounded_ci_claims"]) == 1
+
+
+def test_groq_429_tpm_retries_with_reset_header_and_succeeds() -> None:
+    """Retryable TPM 429 should sleep using provider reset header + jitter and succeed on retry."""
+    _, toolkit = _build_toolkit()
+    groq_cfg = _groq_settings()
+    calls = {"n": 0}
+    sleeps: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(
+                429,
+                headers={
+                    "content-type": "application/json",
+                    "x-ratelimit-remaining-tokens": "0",
+                    "x-ratelimit-reset-tokens": "1.2s",
+                },
+                json={"error": {"code": "rate_limit_exceeded", "message": "Limit 6000 TPM reached"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "Incremental ROAS is 0.9973x (95% CI [0.7559, 1.2745]).",
+                        }
+                    }
+                ]
+            },
+        )
+
+    agent = AdTruthAnalystAgent(
+        settings=groq_cfg,
+        toolkit=toolkit,
+        http_transport=httpx.MockTransport(handler),
+        sleep_fn=sleeps.append,
+    )
+    res = agent.ask("Summarize incrementality")
+    assert res["mode"] == "llm_tool_calling"
+    assert res["llm_available"] is True
+    assert calls["n"] == 2
+    assert len(sleeps) == 1
+    assert 1.2 <= sleeps[0] <= 2.0
+
+
+def test_groq_429_rpm_bounded_retries_then_fallback() -> None:
+    """Retryable RPM 429 must stop after MAX_429_RETRIES and fall back safely without secrets."""
+    _, toolkit = _build_toolkit()
+    groq_cfg = _groq_settings()
+    calls = {"n": 0}
+    sleeps: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            429,
+            headers={
+                "content-type": "application/json",
+                "x-ratelimit-remaining-requests": "0",
+                "retry-after": "1",
+            },
+            json={"error": {"code": "rate_limit_exceeded", "message": "Requests per minute limit reached"}},
+        )
+
+    agent = AdTruthAnalystAgent(
+        settings=groq_cfg,
+        toolkit=toolkit,
+        http_transport=httpx.MockTransport(handler),
+        sleep_fn=sleeps.append,
+    )
+    res = agent.ask("Why did Kolkata GMV decline?")
+    assert calls["n"] == 3  # 1 initial + 2 bounded retries
+    assert len(sleeps) == 2
+    assert res["mode"] == "tool_grounded_fallback"
+    assert res["llm_available"] is False
+    assert "request-per-minute" in res["llm_notice"]
+    assert "HTTP 429 [rate_limit_exceeded]" in res["llm_notice"]
+    assert groq_cfg.llm_api_key not in json.dumps(res)
+
+
+@pytest.mark.parametrize(
+    "headers,error_body",
+    [
+        (
+            {"content-type": "application/json"},
+            {"error": {"code": "insufficient_quota", "message": "You exceeded your current quota, check billing."}},
+        ),
+        (
+            {"content-type": "application/json", "retry-after": "120"},
+            {"error": {"code": "rate_limit_exceeded", "message": "Requests per day (RPD) limit reached"}},
+        ),
+        (
+            {"content-type": "application/json", "retry-after": "120"},
+            {"error": {"code": "rate_limit_exceeded", "message": "Temporary throttle"}},
+        ),
+    ],
+)
+def test_groq_429_non_retryable_quota_or_long_wait_does_not_retry(headers: dict, error_body: dict) -> None:
+    """Permanent quota/billing errors or excessive Retry-After (>8s) must fall back immediately without retrying."""
+    _, toolkit = _build_toolkit()
+    groq_cfg = _groq_settings()
+    calls = {"n": 0}
+    sleeps: list[float] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(429, headers=headers, json=error_body)
+
+    agent = AdTruthAnalystAgent(
+        settings=groq_cfg,
+        toolkit=toolkit,
+        http_transport=httpx.MockTransport(handler),
+        sleep_fn=sleeps.append,
+    )
+    res = agent.ask("Are Tomato Ads actually profitable?")
+    assert calls["n"] == 1
+    assert sleeps == []
+    assert res["mode"] == "tool_grounded_fallback"
+    assert "HTTP 429" in res["llm_notice"]
+    assert groq_cfg.llm_api_key not in json.dumps(res)
+    assert "billing" not in res["llm_notice"].lower() or "daily quota or billing" in res["llm_notice"].lower()
+
+
+def test_concurrent_duplicate_llm_requests_are_coalesced() -> None:
+    """Two simultaneous identical LLM requests must execute only one upstream provider call."""
+    import concurrent.futures
+    import threading
+
+    _, toolkit = _build_toolkit()
+    groq_cfg = _groq_settings()
+    calls = {"n": 0}
+    entered = threading.Event()
+    release = threading.Event()
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        entered.set()
+        release.wait(timeout=2.0)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"role": "assistant", "content": "Overview grounded."}}]},
+        )
+
+    agent = AdTruthAnalystAgent(
+        settings=groq_cfg,
+        toolkit=toolkit,
+        http_transport=httpx.MockTransport(handler),
+    )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(agent.ask, "Give me an executive overview")
+        assert entered.wait(timeout=2.0)
+        f2 = pool.submit(agent.ask, "Give me an executive overview")
+        release.set()
+        r1 = f1.result(timeout=3.0)
+        r2 = f2.result(timeout=3.0)
+
+    assert calls["n"] == 1
+    assert r1["answer"] == "Overview grounded."
+    assert r2["answer"] == "Overview grounded."
+
+
+def test_grounding_ignores_sample_size_draws_and_supports_table_citations() -> None:
+    """Verify sample-size counts (e.g. 400 draws) and trailing table field citations do not break CI grounding."""
+    _, toolkit = _build_toolkit()
+    raw_outputs = {"get_incrementality": toolkit.execute("get_incrementality")}
+
+    prose = "The CI (0.756 – 1.275) is derived from a restaurant-level cluster bootstrap (400 draws)."
+    audit_prose = audit_statistical_grounding(prose, raw_outputs)
+    assert audit_prose["verified"] is True
+    assert audit_prose["verified_ci_count"] == 1
+    assert audit_prose["ungrounded_ci_claims"] == []
+
+    table = (
+        "| Metric | Point estimate | 95% CI (if available) |\n"
+        "|---|---|---|\n"
+        "| Causal incremental ROAS | 0.9973 | 0.7559 – 1.2745 (`incremental_roas.estimate`, `incremental_roas.ci_95_low`) |"
+    )
+    audit_table = audit_statistical_grounding(table, raw_outputs)
+    assert audit_table["verified"] is True
+    assert audit_table["verified_ci_count"] == 1
+    assert audit_table["ungrounded_ci_claims"] == []
+
+    fake = "The CI (0.500 – 1.500) is derived from a restaurant-level cluster bootstrap (400 draws)."
+    audit_fake = audit_statistical_grounding(fake, raw_outputs)
+    assert audit_fake["verified"] is False
+    assert audit_fake["verified_ci_count"] == 0
+    assert len(audit_fake["ungrounded_ci_claims"]) == 1
+
+
+def test_deterministic_fallback_kolkata_reconciles_raw_and_clean_gmv() -> None:
+    """Verify Kolkata fallback explicitly reconciles raw.orders vs clean.orders GMV and duplicate counts."""
+    settings, toolkit = _build_toolkit()
+    agent = AdTruthAnalystAgent(settings=settings, toolkit=toolkit)
+    res = agent.ask(
+        "Investigate the Kolkata W21 2026 payment anomaly. Explain the Android version issue and reconcile raw versus clean GMV."
+    )
+    ans = res["answer"]
+    assert res["mode"] == "tool_grounded_fallback"
+    assert res["grounding_audit"]["verified"] is True
+    for expected in ("1,898,272", "1,502,415", "395,857", "1,895,020", "1,498,844", "396,176", "319", "5 versus 4"):
+        assert expected in ans
+    assert "raw.orders" in ans and "clean.orders" in ans
+
+
+def test_deterministic_fallback_campaign_and_city_combined_routing() -> None:
+    """Verify questions asking for both campaigns and cities return both breakdowns."""
+    settings, toolkit = _build_toolkit()
+    agent = AdTruthAnalystAgent(settings=settings, toolkit=toolkit)
+    res = agent.ask("Which campaigns and cities perform best, and what business actions should management take?")
+    tools = [t["tool"] for t in res["tools_used"]]
+    assert "get_campaign_metrics" in tools
+    assert "get_city_metrics" in tools
+    assert "get_incrementality" in tools
+    assert "CMP0161" in res["answer"]
+    assert "Ahmedabad" in res["answer"]
+    assert res["grounding_audit"]["verified"] is True
 
 
 def test_incrementality_tool_annotates_ci_availability_accurately() -> None:

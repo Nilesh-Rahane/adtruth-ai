@@ -8,10 +8,14 @@ and answers strictly from validated backend analytics tools (zero fabricated num
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import random
 import re
 import ssl
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -25,6 +29,16 @@ from app.services.ai_tools import AnalystToolkit, ToolExecutionError
 logger = logging.getLogger(__name__)
 
 MISSING_CI_STATEMENT = "Confidence interval not available in the returned analysis."
+
+MAX_LLM_HISTORY_TURNS = 4
+MAX_LLM_HISTORY_TURN_CHARS = 600
+MAX_LLM_PROMPT_CHARS = 16000
+MAX_LLM_CAMPAIGN_ROWS = 10
+MAX_LLM_TOOL_ITERATIONS = 3
+
+MAX_429_RETRIES = 2
+BASE_429_BACKOFF_SECONDS = 0.75
+MAX_429_WAIT_SECONDS = 8.0
 
 SYSTEM_PROMPT = """You are AdTruth AI, a senior restaurant advertising analytics and causal inference advisor.
 Rules you MUST follow strictly:
@@ -48,6 +62,57 @@ SUGGESTED_QUESTIONS: List[str] = [
 ]
 
 
+@dataclass(frozen=True)
+class RateLimitInfo:
+    """Safe classification of a provider HTTP 429 response."""
+
+    category: str  # "rpm" | "tpm" | "daily_quota" | "temporary_throttle"
+    retryable: bool
+    retry_after_seconds: Optional[float]
+    err_code: Optional[str]
+
+
+class _InFlightCall:
+    """Thread-safe single-flight slot for deduplicating concurrent identical LLM requests."""
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: Optional[Dict[str, Any]] = None
+        self.error: Optional[BaseException] = None
+
+
+_INFLIGHT_LOCK = threading.Lock()
+_INFLIGHT_REQUESTS: Dict[str, _InFlightCall] = {}
+
+
+def _parse_duration_seconds(raw: Optional[str]) -> Optional[float]:
+    """Parse Retry-After or provider reset duration headers (e.g. '2', '1.5s', '500ms', '1m30s')."""
+    if not raw or not isinstance(raw, str):
+        return None
+    val = raw.strip().lower()
+    if not val:
+        return None
+    try:
+        secs = float(val)
+        return secs if secs >= 0 else None
+    except ValueError:
+        pass
+    total = 0.0
+    matched = False
+    for num_str, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)", val):
+        matched = True
+        num = float(num_str)
+        if unit == "ms":
+            total += num / 1000.0
+        elif unit == "s":
+            total += num
+        elif unit == "m":
+            total += num * 60.0
+        elif unit == "h":
+            total += num * 3600.0
+    return total if matched and total >= 0 else None
+
+
 def _extract_safe_error_code(response: httpx.Response) -> Optional[str]:
     """Return sanitized provider error code/type without echoing raw body or secrets."""
     content_type = response.headers.get("content-type", "")
@@ -62,6 +127,72 @@ def _extract_safe_error_code(response: httpx.Response) -> Optional[str]:
     except Exception:
         return None
     return None
+
+
+def _classify_rate_limit(response: httpx.Response) -> RateLimitInfo:
+    """Inspect headers and error body safely to classify HTTP 429 limits without leaking details."""
+    err_code = _extract_safe_error_code(response)
+    err_msg_low = ""
+    if "application/json" in response.headers.get("content-type", ""):
+        try:
+            err = response.json().get("error")
+            if isinstance(err, dict) and isinstance(err.get("message"), str):
+                err_msg_low = err["message"].lower()
+        except Exception:
+            err_msg_low = ""
+
+    retry_after = _parse_duration_seconds(response.headers.get("retry-after"))
+    reset_tokens = _parse_duration_seconds(response.headers.get("x-ratelimit-reset-tokens"))
+    reset_requests = _parse_duration_seconds(response.headers.get("x-ratelimit-reset-requests"))
+    rem_tokens = response.headers.get("x-ratelimit-remaining-tokens")
+    rem_requests = response.headers.get("x-ratelimit-remaining-requests")
+
+    permanent_codes = {"insufficient_quota", "billing_hard_limit_reached", "quota_exceeded"}
+    if (err_code and err_code.lower() in permanent_codes) or any(
+        kw in err_msg_low
+        for kw in (
+            "per day",
+            "daily",
+            "rpd",
+            "tpd",
+            "insufficient quota",
+            "exceeded your current quota",
+            "billing",
+            "credit balance",
+        )
+    ):
+        return RateLimitInfo(
+            category="daily_quota",
+            retryable=False,
+            retry_after_seconds=retry_after,
+            err_code=err_code,
+        )
+
+    if rem_tokens == "0" or "tokens per minute" in err_msg_low or re.search(r"\btpm\b", err_msg_low):
+        wait = retry_after if retry_after is not None else reset_tokens
+        return RateLimitInfo(
+            category="tpm",
+            retryable=wait is None or wait <= MAX_429_WAIT_SECONDS,
+            retry_after_seconds=wait,
+            err_code=err_code,
+        )
+
+    if rem_requests == "0" or "requests per minute" in err_msg_low or re.search(r"\brpm\b", err_msg_low):
+        wait = retry_after if retry_after is not None else reset_requests
+        return RateLimitInfo(
+            category="rpm",
+            retryable=wait is None or wait <= MAX_429_WAIT_SECONDS,
+            retry_after_seconds=wait,
+            err_code=err_code,
+        )
+
+    wait = retry_after if retry_after is not None else (reset_requests or reset_tokens)
+    return RateLimitInfo(
+        category="temporary_throttle",
+        retryable=wait is None or wait <= MAX_429_WAIT_SECONDS,
+        retry_after_seconds=wait,
+        err_code=err_code,
+    )
 
 
 def _sanitize_assistant_tool_message(choice: Dict[str, Any]) -> Dict[str, Any]:
@@ -131,8 +262,18 @@ _CI_PREFIX_RE = re.compile(
     rf"(?:(?:\d{{1,3}}\s*%\s*)?(?:CI|confidence\s+interval)|95\s*%\s*(?:interval|confidence\s+interval|CI)?)"
     rf"(?:\s*\([^()\n]{{1,40}}\))?"
     rf"(?:\s+(?:for|of)\s+[A-Za-z][A-Za-z \-/]{{0,35}}?)?"
-    rf"\s*(?:[:=]|is|of|from|range|bounds?)?\s*"
+    rf"\s*(?:[:=]|ranges?\s+from|ranging\s+from|runs?\s+from|spans?|covers?|straddles?|is|of|from|range|bounds?)?\s*"
     rf"[\[\(]?\s*({_NUM_TOKEN_PATTERN})\s*(?:[–\-]|,|to)\s*({_NUM_TOKEN_PATTERN})\s*[\]\)]?"
+    rf"(?:\s*(?:x(?![a-zA-Z])|%))?",
+    re.IGNORECASE,
+)
+
+_CI_BETWEEN_RE = re.compile(
+    rf"(?:(?:\d{{1,3}}\s*%\s*)?(?:CI|confidence\s+interval)|95\s*%\s*(?:interval|confidence\s+interval|CI))"
+    rf"(?:\s*\([^()\n]{{1,40}}\))?"
+    rf"(?:\s+(?:for|of)\s+[A-Za-z][A-Za-z \-/]{{0,35}}?)?"
+    rf"\s*(?:is|falls|lies|ranges?)?\s*between\s+"
+    rf"({_NUM_TOKEN_PATTERN})\s+and\s+({_NUM_TOKEN_PATTERN})"
     rf"(?:\s*(?:x(?![a-zA-Z])|%))?",
     re.IGNORECASE,
 )
@@ -159,6 +300,13 @@ _PAREN_INTERVAL_RE = re.compile(
 _TABLE_CELL_INTERVAL_RE = re.compile(
     rf"^\s*[\[\(]?\s*({_NUM_TOKEN_PATTERN})\s*(?:[–\-]|,|to)\s*({_NUM_TOKEN_PATTERN})\s*[\]\)]?"
     rf"(?:\s*(?:x(?![a-zA-Z])|%))?\s*$",
+    re.IGNORECASE,
+)
+
+_TABLE_CELL_LEADING_INTERVAL_RE = re.compile(
+    rf"^\s*[\[\(]?\s*({_NUM_TOKEN_PATTERN})\s*(?:[–\-]|,|to)\s*({_NUM_TOKEN_PATTERN})\s*[\]\)]?"
+    rf"(?:\s*(?:x(?![a-zA-Z])|%))?"
+    rf"(?:\s*\([^()\n]{{1,120}}\)|\s+[A-Za-z_`*].*)?\s*$",
     re.IGNORECASE,
 )
 
@@ -583,10 +731,12 @@ def _extract_point_estimate(
 ) -> Tuple[Optional[float], int]:
     """Extract the nearest candidate point estimate from a clause slice."""
     cleaned = _mask_non_ci_numbers(text)
-    # Remove non-estimate numbers such as Week 21, Wave 2, 24h, 95% CI, p < 0.0001
+    # Remove non-estimate numbers such as Week 21, Wave 2, 24h, 95% CI, p < 0.0001, and sample-size counts (e.g. 400 draws, n=411)
     cleaned = re.sub(
         r"\b(?:week|wk|wave)\s*\d+\b|\b24\s*h\b|\b95\s*%\s*(?:CI|confidence\s+interval)?|"
-        r"\bp\s*[<>=]+\s*\d+(?:\.\d+)?",
+        r"\bp\s*[<>=]+\s*\d+(?:\.\d+)?|"
+        r"\bn\s*=\s*\d[\d,]*\b|"
+        r"\b\d[\d,]*(?:\.\d+)?\s*(?:draws?|bootstraps?|iterations?|samples?)\b",
         lambda m: " " * len(m.group(0)),
         cleaned,
         flags=re.IGNORECASE,
@@ -633,6 +783,7 @@ def _extract_inline_ci_matches(line: str) -> List[Tuple[int, int, str, str, str]
 
     for priority, regex in (
         (0, _CI_PREFIX_RE),
+        (0, _CI_BETWEEN_RE),
         (1, _CI_SUFFIX_RE),
         (2, _BRACKETED_INTERVAL_RE),
         (3, _PAREN_INTERVAL_RE),
@@ -731,8 +882,13 @@ def _extract_ci_claims(normalized_text: str) -> List[CIClaim]:
             for col_idx, cell in enumerate(cells):
                 left_cells = " | ".join(cells[:col_idx])
                 right_cells = " | ".join(cells[col_idx + 1:])
-                if col_idx in table_ci_cols:
-                    m_cell = _TABLE_CELL_INTERVAL_RE.match(cell)
+                is_kv_ci_row = (
+                    col_idx not in table_ci_cols
+                    and re.search(r"\b(?:ci|confidence\s+interval)\b", left_cells, re.IGNORECASE) is not None
+                )
+                if col_idx in table_ci_cols or is_kv_ci_row:
+                    masked_cell = _mask_non_ci_numbers(cell)
+                    m_cell = _TABLE_CELL_INTERVAL_RE.match(masked_cell) or _TABLE_CELL_LEADING_INTERVAL_RE.match(masked_cell)
                     if m_cell:
                         hdr_ctx = " ".join(table_headers)
                         left_ctx = f"{hdr_ctx} | {left_cells}".strip(" |")
@@ -895,15 +1051,243 @@ def audit_statistical_grounding(answer: str, raw_outputs: Dict[str, Any]) -> Dic
     }
 
 
-def _build_safe_http_notice(status_code: int, err_code: Optional[str] = None) -> str:
+def _build_safe_http_notice(
+    status_code: int,
+    err_code: Optional[str] = None,
+    rate_limit_category: Optional[str] = None,
+) -> str:
     code_suffix = f" [{err_code}]" if err_code else ""
     if status_code in (401, 403):
         return f"LLM authentication failed (HTTP {status_code}{code_suffix}). Returning verified tool-grounded analysis."
+    if status_code == 413:
+        return (
+            f"LLM request payload or token limit exceeded (HTTP 413{code_suffix}). "
+            "Returning verified tool-grounded analysis."
+        )
     if status_code == 429:
+        if rate_limit_category == "daily_quota":
+            return (
+                f"LLM daily quota or billing limit reached (HTTP 429{code_suffix}). "
+                "Returning verified tool-grounded analysis."
+            )
+        if rate_limit_category == "tpm":
+            return (
+                f"LLM token-per-minute rate limit exceeded (HTTP 429{code_suffix}). "
+                "Returning verified tool-grounded analysis."
+            )
+        if rate_limit_category == "rpm":
+            return (
+                f"LLM request-per-minute rate limit exceeded (HTTP 429{code_suffix}). "
+                "Returning verified tool-grounded analysis."
+            )
         return f"LLM rate limit or quota exceeded (HTTP 429{code_suffix}). Returning verified tool-grounded analysis."
     if status_code >= 500:
         return f"LLM provider server error (HTTP {status_code}{code_suffix}). Returning verified tool-grounded analysis."
     return f"LLM provider unavailable (HTTP {status_code}{code_suffix}). Returning verified tool-grounded analysis."
+
+
+def _compact_stat_block(block: Any) -> Any:
+    """Keep estimate, 95% CI bounds, and p-value/significance; drop redundant SE/z-stat."""
+    if not isinstance(block, dict):
+        return block
+    keep = ("estimate", "ci_95_low", "ci_95_high", "p_value", "significant_at_5pct")
+    return {k: block[k] for k in keep if k in block}
+
+
+def _compact_tool_result_for_llm(
+    tool_name: str,
+    result: Dict[str, Any],
+    *,
+    max_campaigns: int = MAX_LLM_CAMPAIGN_ROWS,
+) -> Dict[str, Any]:
+    """Serialize an allowlisted, compact tool payload for LLM context without losing stats/CIs."""
+    if not isinstance(result, dict) or "error" in result:
+        return result
+
+    if tool_name == "get_incrementality":
+        compact_cities = [
+            {
+                "city": c.get("city"),
+                "is_wave_1": c.get("is_wave_1"),
+                "n_treated_obs": c.get("n_treated_obs"),
+                "ad_spend_inr": c.get("ad_spend_inr"),
+                "incremental_roas": c.get("incremental_roas"),
+                "incremental_orders": _compact_stat_block(c.get("incremental_orders")),
+                "incremental_gmv_inr": _compact_stat_block(c.get("incremental_gmv_inr")),
+            }
+            for c in result.get("city_heterogeneity") or []
+        ]
+        ci_avail = result.get("ci_availability") or {}
+        return {
+            "methodology": result.get("methodology"),
+            "headline_incrementality": result.get("headline_incrementality"),
+            "selection_diagnostics": result.get("selection_diagnostics"),
+            "pre_trend_orders": result.get("pre_trend_orders"),
+            "pre_trend_gmv": result.get("pre_trend_gmv"),
+            "wave_heterogeneity": result.get("wave_heterogeneity"),
+            "city_heterogeneity": compact_cities,
+            "kolkata_sensitivity": result.get("kolkata_sensitivity"),
+            "robustness_highlights": result.get("robustness_highlights"),
+            "ci_availability": {
+                "missing_ci_statement": ci_avail.get("missing_ci_statement"),
+                "note": ci_avail.get("note"),
+            },
+            "definitions": result.get("definitions"),
+            "caveats": result.get("caveats"),
+        }
+
+    if tool_name == "get_city_metrics":
+        compact_cities = []
+        for c in result.get("cities") or []:
+            did = c.get("causal_did") if isinstance(c.get("causal_did"), dict) else None
+            compact_did = (
+                {
+                    "incremental_roas": did.get("incremental_roas"),
+                    "incremental_orders": _compact_stat_block(did.get("incremental_orders")),
+                    "incremental_gmv_inr": _compact_stat_block(did.get("incremental_gmv_inr")),
+                }
+                if did
+                else None
+            )
+            compact_cities.append(
+                {
+                    "city": c.get("city"),
+                    "is_wave_1_city": c.get("is_wave_1_city"),
+                    "wave_launch_date": c.get("wave_launch_date"),
+                    "total_restaurants": c.get("total_restaurants"),
+                    "boost_restaurants": c.get("boost_restaurants"),
+                    "delivered_orders": c.get("delivered_orders"),
+                    "delivered_gmv_inr": c.get("delivered_gmv_inr"),
+                    "aov_inr": c.get("aov_inr"),
+                    "cancellation_rate": c.get("cancellation_rate"),
+                    "payment_failure_rate": c.get("payment_failure_rate"),
+                    "ad_spend_inr": c.get("ad_spend_inr"),
+                    "ad_clicks": c.get("ad_clicks"),
+                    "ctr_viewable": c.get("ctr_viewable"),
+                    "ctr_served": c.get("ctr_served"),
+                    "causal_did": compact_did,
+                }
+            )
+        return {
+            "filter_city": result.get("filter_city"),
+            "cities": compact_cities,
+            "definitions": result.get("definitions"),
+            "caveats": result.get("caveats"),
+        }
+
+    if tool_name == "get_campaign_metrics":
+        all_campaigns = result.get("campaigns") or []
+        capped = all_campaigns[:max_campaigns]
+        compact_campaigns = [
+            {
+                "campaign_id": r.get("campaign_id"),
+                "restaurant_id": r.get("restaurant_id"),
+                "city": r.get("city"),
+                "objective": r.get("objective"),
+                "cpc_bid_inr": r.get("cpc_bid_inr"),
+                "daily_budget_inr": r.get("daily_budget_inr"),
+                "clicks": r.get("clicks"),
+                "spend_inr": r.get("spend_inr"),
+                "pre_start_clicks": r.get("pre_start_clicks"),
+                "ctr_viewable": r.get("ctr_viewable"),
+            }
+            for r in capped
+        ]
+        out: Dict[str, Any] = {
+            "summary": result.get("summary"),
+            "filters": result.get("filters"),
+            "campaigns": compact_campaigns,
+            "definitions": result.get("definitions"),
+            "caveats": result.get("caveats"),
+        }
+        if len(all_campaigns) > len(capped):
+            out["llm_campaign_row_cap"] = {
+                "shown": len(capped),
+                "total_returned": len(all_campaigns),
+            }
+        return out
+
+    if tool_name == "get_anomalies":
+        af = result.get("audit_findings") or {}
+        dup = af.get("duplicate_orders") or {}
+        miss = af.get("missing_customer_ids") or {}
+        alias = af.get("legacy_city_aliases") or {}
+        pre_clk = af.get("pre_campaign_start_clicks") or {}
+        pre_imp = af.get("pre_campaign_start_impressions") or {}
+        roll = af.get("campaign_and_city_rollout") or {}
+        kol = af.get("kolkata_week21_app_version_anomaly") or {}
+        burst = af.get("duplicate_click_burst") or {}
+        return {
+            "validation_summary": result.get("validation_summary"),
+            "audit_findings": {
+                "duplicate_orders": {
+                    "summary": dup.get("summary"),
+                    "status_breakdown": dup.get("status_breakdown"),
+                    "decision": dup.get("decision"),
+                },
+                "missing_customer_ids": {
+                    "summary": miss.get("summary"),
+                    "decision": miss.get("decision"),
+                },
+                "legacy_city_aliases": {
+                    "total_raw_mismatched_rows": alias.get("total_raw_mismatched_rows"),
+                    "alias_count": len(alias.get("alias_map") or {}),
+                    "decision": alias.get("decision"),
+                },
+                "pre_campaign_start_clicks": {
+                    "matching_impressions": pre_clk.get("matching_impressions"),
+                    "decision": pre_clk.get("decision"),
+                },
+                "pre_campaign_start_impressions": {
+                    "bucket_count": len(pre_imp.get("by_days_before_start") or []),
+                    "decision": pre_imp.get("decision"),
+                },
+                "campaign_and_city_rollout": {
+                    "wave_1_cities": roll.get("wave_1_cities"),
+                    "wave_1_launch_date": roll.get("wave_1_launch_date"),
+                    "wave_2_launch_date": roll.get("wave_2_launch_date"),
+                    "decision": roll.get("decision"),
+                },
+                "kolkata_week21_app_version_anomaly": {
+                    "note_week_numbering": kol.get("note_week_numbering"),
+                    "kolkata_weeks_19_to_23": [
+                        {
+                            "dataset_week": w.get("dataset_week"),
+                            "iso_week": w.get("iso_week"),
+                            "raw_orders": w.get("raw_orders"),
+                            "delivered": w.get("delivered"),
+                            "cancelled": w.get("cancelled"),
+                            "payment_failed": w.get("payment_failed"),
+                            "payment_fail_pct": w.get("payment_fail_pct"),
+                            "delivered_items_gmv": w.get("delivered_items_gmv"),
+                        }
+                        for w in (kol.get("kolkata_weeks_19_to_23") or [])
+                    ],
+                    "v740_payment_method_failure_rates": kol.get("v740_payment_method_failure_rates"),
+                    "decision": kol.get("decision"),
+                },
+                "duplicate_click_burst": {
+                    "pair_count": burst.get("pair_count"),
+                    "decision": burst.get("decision"),
+                },
+            },
+            "kolkata_causal_sensitivity": result.get("kolkata_causal_sensitivity"),
+            "caveats": result.get("caveats"),
+        }
+
+    return result
+
+
+def _fit_messages_to_budget(
+    messages: List[Dict[str, Any]],
+    protected_from_idx: int,
+    max_chars: int = MAX_LLM_PROMPT_CHARS,
+) -> int:
+    """Drop oldest prior conversation turns if needed; never touch system prompt, current question, or tool stats."""
+    while protected_from_idx > 1 and len(json.dumps(messages, separators=(",", ":"))) > max_chars:
+        messages.pop(1)
+        protected_from_idx -= 1
+    return protected_from_idx
 
 
 class AdTruthAnalystAgent:
@@ -914,10 +1298,12 @@ class AdTruthAnalystAgent:
         settings: Settings,
         toolkit: AnalystToolkit,
         http_transport: Optional[httpx.BaseTransport] = None,
+        sleep_fn: Optional[Any] = None,
     ) -> None:
         self.settings = settings
         self.toolkit = toolkit
         self._http_transport = http_transport
+        self._sleep = sleep_fn or time.sleep
 
     @property
     def is_llm_configured(self) -> bool:
@@ -934,43 +1320,7 @@ class AdTruthAnalystAgent:
             raise ValueError("Question must not be empty.")
 
         if self.is_llm_configured:
-            try:
-                return self._run_llm_tool_loop(clean_q, history or [])
-            except httpx.HTTPStatusError as exc:
-                status_code = exc.response.status_code
-                err_code = _extract_safe_error_code(exc.response)
-                logger.warning(
-                    "LLM provider HTTP error status=%s code=%s; falling back to tool-grounded mode",
-                    status_code,
-                    err_code or "none",
-                )
-                return self._run_deterministic_tool_fallback(
-                    clean_q,
-                    llm_available=False,
-                    llm_notice=_build_safe_http_notice(status_code, err_code),
-                )
-            except httpx.TimeoutException:
-                logger.warning("LLM provider timeout; falling back to tool-grounded mode")
-                return self._run_deterministic_tool_fallback(
-                    clean_q,
-                    llm_available=False,
-                    llm_notice="LLM provider request timed out. Returning verified tool-grounded analysis.",
-                )
-            except httpx.ConnectError:
-                logger.warning("LLM provider connection error; falling back to tool-grounded mode")
-                return self._run_deterministic_tool_fallback(
-                    clean_q,
-                    llm_available=False,
-                    llm_notice="LLM provider connection failed. Returning verified tool-grounded analysis.",
-                )
-            except Exception as exc:
-                err_type = type(exc).__name__
-                logger.warning("LLM provider call failed (%s); falling back to tool-grounded mode", err_type)
-                return self._run_deterministic_tool_fallback(
-                    clean_q,
-                    llm_available=False,
-                    llm_notice=f"LLM provider unavailable ({err_type}). Returning verified tool-grounded analysis.",
-                )
+            return self._ask_with_single_flight(clean_q, history or [])
 
         return self._run_deterministic_tool_fallback(
             clean_q,
@@ -981,15 +1331,150 @@ class AdTruthAnalystAgent:
             ),
         )
 
+    def _ask_with_single_flight(
+        self, clean_q: str, history: List[Dict[str, str]]
+    ) -> Dict[str, Any]:
+        """Coalesce concurrent identical LLM requests to avoid duplicate provider calls."""
+        key_payload = json.dumps(
+            {
+                "q": clean_q,
+                "h": history[-MAX_LLM_HISTORY_TURNS:],
+                "model": self.settings.llm_model,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        req_key = hashlib.sha256(key_payload.encode("utf-8")).hexdigest()
+
+        leader = False
+        with _INFLIGHT_LOCK:
+            slot = _INFLIGHT_REQUESTS.get(req_key)
+            if slot is None:
+                slot = _InFlightCall()
+                _INFLIGHT_REQUESTS[req_key] = slot
+                leader = True
+
+        if not leader:
+            slot.event.wait(timeout=max(5.0, float(self.settings.llm_timeout_seconds) + 5.0))
+            if slot.result is not None:
+                return dict(slot.result)
+            return self._run_deterministic_tool_fallback(
+                clean_q,
+                llm_available=False,
+                llm_notice="LLM provider unavailable. Returning verified tool-grounded analysis.",
+            )
+
+        try:
+            result = self._execute_llm_with_fallback(clean_q, history)
+            slot.result = result
+            return dict(result)
+        except Exception as exc:
+            slot.error = exc
+            raise
+        finally:
+            if leader:
+                with _INFLIGHT_LOCK:
+                    if _INFLIGHT_REQUESTS.get(req_key) is slot:
+                        _INFLIGHT_REQUESTS.pop(req_key, None)
+                slot.event.set()
+
+    def _execute_llm_with_fallback(
+        self, clean_q: str, history: List[Dict[str, str]]
+    ) -> Dict[str, Any]:
+        try:
+            return self._run_llm_tool_loop(clean_q, history)
+        except httpx.HTTPStatusError as exc:
+            status_code = exc.response.status_code
+            rate_info = _classify_rate_limit(exc.response) if status_code == 429 else None
+            err_code = rate_info.err_code if rate_info else _extract_safe_error_code(exc.response)
+            logger.warning(
+                "LLM provider HTTP error status=%s code=%s category=%s; falling back to tool-grounded mode",
+                status_code,
+                err_code or "none",
+                rate_info.category if rate_info else "none",
+            )
+            return self._run_deterministic_tool_fallback(
+                clean_q,
+                llm_available=False,
+                llm_notice=_build_safe_http_notice(
+                    status_code,
+                    err_code,
+                    rate_limit_category=rate_info.category if rate_info else None,
+                ),
+            )
+        except httpx.TimeoutException:
+            logger.warning("LLM provider timeout; falling back to tool-grounded mode")
+            return self._run_deterministic_tool_fallback(
+                clean_q,
+                llm_available=False,
+                llm_notice="LLM provider request timed out. Returning verified tool-grounded analysis.",
+            )
+        except httpx.ConnectError:
+            logger.warning("LLM provider connection error; falling back to tool-grounded mode")
+            return self._run_deterministic_tool_fallback(
+                clean_q,
+                llm_available=False,
+                llm_notice="LLM provider connection failed. Returning verified tool-grounded analysis.",
+            )
+        except Exception as exc:
+            err_type = type(exc).__name__
+            logger.warning("LLM provider call failed (%s); falling back to tool-grounded mode", err_type)
+            return self._run_deterministic_tool_fallback(
+                clean_q,
+                llm_available=False,
+                llm_notice=f"LLM provider unavailable ({err_type}). Returning verified tool-grounded analysis.",
+            )
+
+    def _post_with_429_backoff(
+        self,
+        client: httpx.Client,
+        url: str,
+        headers: Dict[str, str],
+        payload: Dict[str, Any],
+    ) -> httpx.Response:
+        """POST to chat/completions with bounded exponential backoff + jitter for retryable 429s."""
+        for attempt in range(MAX_429_RETRIES + 1):
+            resp = client.post(url, headers=headers, json=payload)
+            if resp.status_code != 429:
+                resp.raise_for_status()
+                return resp
+
+            rate_info = _classify_rate_limit(resp)
+            if not rate_info.retryable or attempt >= MAX_429_RETRIES:
+                resp.raise_for_status()
+
+            jitter = random.uniform(0.05, 0.30)
+            if rate_info.retry_after_seconds is not None:
+                wait_seconds = min(MAX_429_WAIT_SECONDS, max(0.1, rate_info.retry_after_seconds) + jitter)
+            else:
+                wait_seconds = min(MAX_429_WAIT_SECONDS, BASE_429_BACKOFF_SECONDS * (2 ** attempt) + jitter)
+
+            logger.info(
+                "LLM provider HTTP 429 (%s); retrying attempt %s/%s after %.2fs",
+                rate_info.category,
+                attempt + 1,
+                MAX_429_RETRIES,
+                wait_seconds,
+            )
+            self._sleep(wait_seconds)
+
+        raise RuntimeError("Unreachable 429 retry state")
+
     def _run_llm_tool_loop(
         self, question: str, history: List[Dict[str, str]]
     ) -> Dict[str, Any]:
         messages: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
-        for turn in history[-8:]:
+        for turn in history[-MAX_LLM_HISTORY_TURNS:]:
             role = turn.get("role")
             content = turn.get("content")
             if role in {"user", "assistant"} and content:
-                messages.append({"role": role, "content": content})
+                trimmed = (
+                    content[: MAX_LLM_HISTORY_TURN_CHARS - 3] + "..."
+                    if len(content) > MAX_LLM_HISTORY_TURN_CHARS
+                    else content
+                )
+                messages.append({"role": role, "content": trimmed})
+        current_user_idx = len(messages)
         messages.append({"role": "user", "content": question})
 
         url = self.settings.llm_base_url.rstrip("/") + "/chat/completions"
@@ -1000,6 +1485,7 @@ class AdTruthAnalystAgent:
         tools_used: List[Dict[str, Any]] = []
         evidence: List[str] = []
         raw_outputs: Dict[str, Any] = {}
+        tool_cache: Dict[str, Dict[str, Any]] = {}
 
         # Use the OS certificate trust store (full TLS verification) so environments
         # with OS-trusted root/enterprise CAs validate cleanly alongside public CAs.
@@ -1012,16 +1498,18 @@ class AdTruthAnalystAgent:
             client_kwargs["transport"] = self._http_transport
 
         with httpx.Client(**client_kwargs) as client:
-            for _ in range(4):
-                payload = {
+            for iteration in range(MAX_LLM_TOOL_ITERATIONS):
+                current_user_idx = _fit_messages_to_budget(messages, current_user_idx)
+                payload: Dict[str, Any] = {
                     "model": self.settings.llm_model,
                     "messages": messages,
-                    "tools": self.toolkit.openai_tool_specs(),
-                    "tool_choice": "auto",
                     "temperature": 0.1,
                 }
-                resp = client.post(url, headers=headers, json=payload)
-                resp.raise_for_status()
+                # Omit tool specs on the final synthesis iteration to save ~665 tokens and force completion.
+                if iteration < MAX_LLM_TOOL_ITERATIONS - 1:
+                    payload["tools"] = self.toolkit.openai_tool_specs()
+                    payload["tool_choice"] = "auto"
+                resp = self._post_with_429_backoff(client, url, headers, payload)
                 body = resp.json()
                 choice = body["choices"][0]["message"]
 
@@ -1052,18 +1540,30 @@ class AdTruthAnalystAgent:
                             parsed_args = json.loads(raw_fn_args or "{}")
                         except json.JSONDecodeError:
                             parsed_args = {}
-                    try:
-                        tool_result = self.toolkit.execute(name, parsed_args)
-                    except ToolExecutionError as exc:
-                        tool_result = {"error": str(exc)}
-                    tools_used.append({"tool": name, "arguments": parsed_args})
-                    evidence.append(f"{name}({json.dumps(parsed_args)})")
-                    raw_outputs[name] = tool_result
+
+                    cache_key = f"{name}:{json.dumps(parsed_args, sort_keys=True, separators=(',', ':'))}"
+                    if cache_key in tool_cache:
+                        llm_payload: Dict[str, Any] = {
+                            "cached": True,
+                            "tool": name,
+                            "note": "Identical tool output already provided in this turn; reuse those exact values.",
+                        }
+                    else:
+                        try:
+                            tool_result = self.toolkit.execute(name, parsed_args)
+                        except ToolExecutionError as exc:
+                            tool_result = {"error": str(exc)}
+                        tool_cache[cache_key] = tool_result
+                        tools_used.append({"tool": name, "arguments": parsed_args})
+                        evidence.append(f"{name}({json.dumps(parsed_args)})")
+                        raw_outputs[name] = tool_result
+                        llm_payload = _compact_tool_result_for_llm(name, tool_result)
+
                     messages.append(
                         {
                             "role": "tool",
                             "tool_call_id": tc["id"],
-                            "content": json.dumps(tool_result, separators=(",", ":")),
+                            "content": json.dumps(llm_payload, separators=(",", ":")),
                         }
                     )
 
@@ -1111,12 +1611,55 @@ class AdTruthAnalystAgent:
             q14 = next(q for q in qs["questions"] if q["id"] == 14)
             ks = anom["kolkata_causal_sensitivity"]
             kol = anom["audit_findings"]["kolkata_week21_app_version_anomaly"]
+            weeks_map = {
+                w.get("dataset_week"): w.get("delivered_items_gmv")
+                for w in (kol.get("kolkata_weeks_19_to_23") or [])
+                if isinstance(w, dict)
+            }
+            raw_w20 = weeks_map.get(20)
+            raw_w21 = weeks_map.get(21)
+            q10_match = re.search(
+                r"INR\s*([\d,]+(?:\.\d+)?)\s*—\s*fell\s*INR\s*([\d,]+(?:\.\d+)?)",
+                q10.get("answer", ""),
+            )
+            reconcile_line = ""
+            if isinstance(raw_w20, (int, float)) and isinstance(raw_w21, (int, float)) and q10_match:
+                clean_w21 = float(q10_match.group(1).replace(",", ""))
+                clean_decline = float(q10_match.group(2).replace(",", ""))
+                clean_w20 = clean_w21 + clean_decline
+                raw_decline = float(raw_w20) - float(raw_w21)
+                diff = clean_decline - raw_decline
+                dup_detail = ""
+                try:
+                    with self.toolkit.analytics.db_manager.connect(read_only=True) as conn:
+                        dup_rows = conn.execute(
+                            "SELECT dataset_week, COUNT(*) FROM clean.orders_rejected_duplicates "
+                            "WHERE city = 'Kolkata' AND status = 'delivered' AND dataset_week IN (20, 21) "
+                            "GROUP BY 1 ORDER BY 1"
+                        ).fetchall()
+                    dup_counts = {int(r[0]): int(r[1]) for r in dup_rows}
+                    if 20 in dup_counts and 21 in dup_counts:
+                        dup_detail = (
+                            f", caused by **{dup_counts[21]} versus {dup_counts[20]}** rejected duplicate delivered rows"
+                        )
+                except Exception:
+                    dup_detail = ""
+                reconcile_line = (
+                    f"\n- **Raw vs. Clean GMV reconciliation:** "
+                    f"`raw.orders` (pre-deduplication anomaly series) W20 GMV = **₹{raw_w20:,.0f}**, "
+                    f"W21 GMV = **₹{raw_w21:,.0f}** (raw decline = **₹{raw_decline:,.0f}**); "
+                    f"`clean.orders` (canonical deduplicated Q10) W20 GMV = **₹{clean_w20:,.0f}**, "
+                    f"W21 GMV = **₹{clean_w21:,.0f}** (clean decline = **₹{clean_decline:,.0f}**). "
+                    f"Reconciliation difference = **₹{diff:,.0f}**{dup_detail}."
+                )
+
             answer = (
                 f"**Root cause of Kolkata's Week 21 GMV decline:** An unrelated product regression in **Android `7.4.0`** "
                 f"(rolled out exclusively in Kolkata from **2026-08-24 to 2026-08-29**, fixed by `7.4.1` on `2026-08-30`) broke **UPI payments** "
                 f"(raw failure rate **64.44%**, 607/942 UPI attempts).\n\n"
                 f"- **Kolkata Q10:** {q10['answer']}\n"
-                f"- **All-India Q14:** {q14['answer']}\n"
+                f"- **All-India Q14:** {q14['answer']}"
+                f"{reconcile_line}\n"
                 f"- **Advertising impact vs outage:** Removing Kolkata Week 21 shifts Incremental ROAS point estimate from "
                 f"**{ks['cs_did_baseline_all']['inc_roas_point']:.4f}x** to **{ks['cs_did_exclude_kolkata_week21']['inc_roas_point']:.4f}x** "
                 f"(excluding Kolkata entirely: **{ks['cs_did_exclude_kolkata_entirely']['inc_roas_point']:.4f}x**). "
@@ -1229,6 +1772,73 @@ class AdTruthAnalystAgent:
                 "IPW pre-trend test flagged mild early Wave 2 lag (p = 0.0113), though unweighted orders (p = 0.1916) and GMV (p = 0.5441) pass.",
                 "Dataset lacks net restaurant margin COGS and long-run customer LTV.",
             ]
+
+        elif ("campaign" in q_low or "review" in q_low or "spend" in q_low) and (
+            "city" in q_low or "cities" in q_low or city is not None
+        ):
+            obj = "orders" if "orders objective" in q_low else ("visibility" if "visibility" in q_low else None)
+            camp_args: Dict[str, Any] = {"limit": 10}
+            if city:
+                camp_args["city"] = city
+            if obj:
+                camp_args["objective"] = obj
+            camp_m = call("get_campaign_metrics", camp_args)
+            city_m = call("get_city_metrics", {"city": city} if city else {})
+            inc = call("get_incrementality")
+
+            top_campaigns = camp_m["campaigns"][:5]
+            pre_start_cnt = sum(1 for c in camp_m["campaigns"] if c["pre_start_clicks"] > 0)
+            cities_list = city_m["cities"]
+            ranked_iroas = sorted(
+                [c for c in cities_list if c.get("causal_did") and c["causal_did"]["incremental_roas"] is not None],
+                key=lambda x: x["causal_did"]["incremental_roas"],
+                reverse=True,
+            )
+            best_city = ranked_iroas[0]
+            worst_city = ranked_iroas[-1]
+
+            lines = [
+                f"**Campaign & City Performance Summary:**",
+                f"- **Campaigns:** {camp_m['summary']['campaign_count']} campaigns "
+                f"({camp_m['summary']['orders_objective_count']} orders, {camp_m['summary']['visibility_objective_count']} visibility; "
+                f"{camp_m['summary']['ended_early_count']} ended early before `2026-10-04`). "
+                f"Objective iROAS point estimates: `orders` **{inc['robustness_highlights']['orders_objective_iroas_point']:.4f}x**, "
+                f"`visibility` **{inc['robustness_highlights']['visibility_objective_iroas_point']:.4f}x** ({MISSING_CI_STATEMENT}).",
+                "- **Top spending campaigns:**",
+            ]
+            for c in top_campaigns:
+                lines.append(
+                    f"  - `{c['campaign_id']}` ({c['restaurant_id']}, {c['city']}, {c['objective']}): "
+                    f"₹{c['spend_inr']:,.2f} spend, {c['clicks']:,} clicks, viewable CTR {c['ctr_viewable']*100:.2f}%"
+                    + (f" — *{c['pre_start_clicks']} pre-start clicks*" if c["pre_start_clicks"] > 0 else "")
+                )
+            lines.extend([
+                f"- **Top-performing city (causal iROAS point estimate):** **{best_city['city']}** at **{best_city['causal_did']['incremental_roas']:.4f}x** "
+                f"(ATT **+{best_city['causal_did']['att_orders_per_week']['estimate']:.2f}** orders/wk, "
+                f"95% CI `[{best_city['causal_did']['att_orders_per_week']['ci_95_low']:.2f}, {best_city['causal_did']['att_orders_per_week']['ci_95_high']:.2f}]`, "
+                f"viewable CTR **{best_city['ctr_viewable']*100:.2f}%**).",
+                f"- **Lowest causal iROAS city (point estimate):** **{worst_city['city']}** at **{worst_city['causal_did']['incremental_roas']:.4f}x** "
+                f"(ATT **+{worst_city['causal_did']['att_orders_per_week']['estimate']:.2f}**, *p*={worst_city['causal_did']['att_orders_per_week']['p_value']:.4f}). "
+                f"For city-level `incremental_roas` point estimates: {MISSING_CI_STATEMENT}",
+                "- **Management actions:** Audit pre-start click campaigns"
+                + (f" ({pre_start_cnt} of top {len(camp_m['campaigns'])} returned)" if pre_start_cnt else "")
+                + ", prioritize high-iROAS cities cautiously (~41–53 treated restaurants/city), and validate bid changes with randomized holdouts.",
+            ])
+            answer = "\n".join(lines)
+            kpi_cards = [
+                {"label": "Campaigns in Scope", "value": f"{camp_m['summary']['campaign_count']}", "sub": f"{camp_m['summary']['ended_early_count']} ended early"},
+                {"label": "Top iROAS City", "value": best_city["city"], "sub": f"{best_city['causal_did']['incremental_roas']:.2f}x (no CI)"},
+                {"label": "Lowest iROAS City", "value": worst_city["city"], "sub": f"{worst_city['causal_did']['incremental_roas']:.2f}x (no CI)"},
+                {"label": "Orders Obj iROAS", "value": f"{inc['robustness_highlights']['orders_objective_iroas_point']:.4f}x", "sub": "Point est. (no CI)"},
+            ]
+            chart = {
+                "type": "bar",
+                "title": "City-Level Causal Incremental ROAS (x)",
+                "xKey": "label",
+                "yKey": "value",
+                "data": [{"label": c["city"], "value": round(c["causal_did"]["incremental_roas"], 2)} for c in ranked_iroas],
+            }
+            limitations = [*camp_m["caveats"], *city_m["caveats"]]
 
         elif "campaign" in q_low or "review" in q_low or "spend" in q_low:
             obj = "orders" if "orders objective" in q_low else ("visibility" if "visibility" in q_low else None)
