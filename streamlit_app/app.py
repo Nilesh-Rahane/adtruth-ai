@@ -15,6 +15,14 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+NAV_ICONS = {
+    "Executive Overview": "📊 Executive Overview",
+    "Campaign Performance": "🎯 Campaign Performance",
+    "Causal Incrementality": "📈 Causal Incrementality",
+    "Anomaly Investigation": "🔍 Anomaly Investigation",
+    "AI Analyst": "🤖 AI Analyst",
+}
+
 
 def get_api_client() -> AdTruthApiClient:
     backend_url = resolve_backend_url()
@@ -31,32 +39,36 @@ def main() -> None:
     client = get_api_client()
 
     with st.sidebar:
-        st.markdown("### AdTruth AI")
-        st.caption("Causal Advertising Incrementality Platform")
-        st.divider()
+        st.markdown(
+            """
+            <div class="sidebar-brand">
+                <p class="sidebar-brand-title">AdTruth AI</p>
+                <p class="sidebar-brand-sub">Causal Ad Incrementality Platform</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         page = st.radio(
             "Navigation",
-            [
-                "Executive Overview",
-                "Campaign Performance",
-                "Causal Incrementality",
-                "Anomaly Investigation",
-                "AI Analyst",
-            ],
+            list(NAV_ICONS.keys()),
+            format_func=lambda name: NAV_ICONS.get(name, name),
             label_visibility="collapsed",
         )
 
         st.divider()
         try:
             health = client.health()
-            status = health.get("status", "unknown")
+            status = str(health.get("status", "unknown")).lower()
             if status == "ok":
-                st.success(f"API Status: {status.upper()}")
+                st.markdown('<div class="sidebar-status sidebar-status-ok">● API Online</div>', unsafe_allow_html=True)
             else:
-                st.warning(f"API Status: {status}")
+                st.markdown(
+                    f'<div class="sidebar-status sidebar-status-warn">● API {status.upper()}</div>',
+                    unsafe_allow_html=True,
+                )
         except ApiClientError as exc:
-            st.error("API Status: UNREACHABLE")
+            st.markdown('<div class="sidebar-status sidebar-status-err">● API Unreachable</div>', unsafe_allow_html=True)
             st.caption(str(exc))
 
         st.caption(f"Backend: `{client.base_url}`")

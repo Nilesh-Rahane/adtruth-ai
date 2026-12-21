@@ -92,7 +92,7 @@ def render(client: AdTruthApiClient) -> None:
                 )
             ]
         )
-        fig_obj = apply_plotly_theme(fig_obj, title="Campaign Objective Mix", height=350)
+        fig_obj = apply_plotly_theme(fig_obj, title="Campaign Objective Mix", height=360)
         st.plotly_chart(fig_obj, use_container_width=True)
 
     with col_r:
@@ -107,7 +107,7 @@ def render(client: AdTruthApiClient) -> None:
                 color_discrete_map={"orders": NAVY_900, "visibility": TEAL_600},
                 hover_data=["city", "clicks", "pre_start_clicks"],
             )
-            fig_top = apply_plotly_theme(fig_top, title="Top 12 Campaigns by Ad Spend (₹)", height=350)
+            fig_top = apply_plotly_theme(fig_top, title="Top 12 Campaigns by Ad Spend (₹)", height=360)
             fig_top.update_xaxes(title="Ad Spend (₹)")
             fig_top.update_yaxes(title="Campaign ID")
             st.plotly_chart(fig_top, use_container_width=True)

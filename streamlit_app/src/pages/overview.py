@@ -175,8 +175,9 @@ def render(client: AdTruthApiClient) -> None:
                 height=370,
             )
             fig.update_layout(
-                yaxis=dict(title="Delivered GMV (₹)"),
-                yaxis2=dict(title="Ad Spend (₹)", overlaying="y", side="right", showgrid=False),
+                yaxis=dict(title="Delivered GMV (₹)", automargin=True),
+                yaxis2=dict(title="Ad Spend (₹)", overlaying="y", side="right", showgrid=False, automargin=True),
+                xaxis=dict(tickangle=-30, automargin=True),
             )
             st.plotly_chart(fig, use_container_width=True)
         else:

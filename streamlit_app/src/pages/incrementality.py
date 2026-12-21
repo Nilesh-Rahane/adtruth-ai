@@ -38,8 +38,8 @@ def render(client: AdTruthApiClient) -> None:
         f"**Controls:** {meth.get('control_group_primary', 'Unavailable')}"
     )
 
-    # Headline Causal KPIs
-    c1, c2, c3, c4, c5 = st.columns(5)
+    # Headline Causal KPIs (3 + 2 responsive layout avoids narrow 5-column clipping)
+    c1, c2, c3 = st.columns(3)
     with c1:
         att_o = hi.get("att_orders_per_restaurant_week")
         render_kpi_card(
@@ -57,27 +57,29 @@ def render(client: AdTruthApiClient) -> None:
             scope="Full Panel",
         )
     with c3:
+        iroas = hi.get("incremental_roas")
+        render_kpi_card(
+            "Causal Incremental ROAS",
+            format_roas((iroas or {}).get("estimate"), 4),
+            format_ci(iroas, decimals=4, unit="x"),
+            scope="Full Panel",
+        )
+
+    c4, c5 = st.columns(2)
+    with c4:
         inc_o = hi.get("incremental_orders")
         render_kpi_card(
-            "Incremental Orders",
+            "Total Incremental Orders",
             f"+{format_number((inc_o or {}).get('estimate'), 0)}",
             format_ci(inc_o, decimals=0),
             scope="Full Panel",
         )
-    with c4:
+    with c5:
         inc_g = hi.get("incremental_gmv_inr")
         render_kpi_card(
-            "Incremental GMV",
+            "Total Incremental GMV",
             format_inr((inc_g or {}).get("estimate"), 0),
             format_ci(inc_g, decimals=0, currency_inr=True),
-            scope="Full Panel",
-        )
-    with c5:
-        iroas = hi.get("incremental_roas")
-        render_kpi_card(
-            "Incremental ROAS",
-            format_roas((iroas or {}).get("estimate"), 4),
-            format_ci(iroas, decimals=4, unit="x"),
             scope="Full Panel",
         )
 

@@ -129,8 +129,9 @@ def render(client: AdTruthApiClient) -> None:
                 height=360,
             )
             fig_k.update_layout(
-                yaxis=dict(title="Raw Delivered GMV (₹)"),
-                yaxis2=dict(title="Payment Failure %", overlaying="y", side="right", showgrid=False),
+                yaxis=dict(title="Raw Delivered GMV (₹)", automargin=True),
+                yaxis2=dict(title="Payment Failure %", overlaying="y", side="right", showgrid=False, automargin=True),
+                xaxis=dict(automargin=True),
             )
             st.plotly_chart(fig_k, use_container_width=True)
 
@@ -150,7 +151,7 @@ def render(client: AdTruthApiClient) -> None:
                 ]
             )
             fig_pm = apply_plotly_theme(fig_pm, title="Android v7.4.0 Failure Rate by Payment Method (%)", height=360)
-            fig_pm.update_yaxes(title="Failure Rate (%)", range=[0, 78])
+            fig_pm.update_yaxes(title="Failure Rate (%)", range=[0, 82])
             st.plotly_chart(fig_pm, use_container_width=True)
 
     # Causal Sensitivity
