@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/playwright-report/
+frontend/test-results/
+frontend/blob-report/
+playwright/.cache/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Raw datasets & generated databases/artifacts
+backend/data/raw/*.csv
+backend/data/processed/*.duckdb
+backend/data/processed/*.duckdb.wal
+backend/data/processed/*.parquet
+backend/data/processed/*.csv
+backend/data/profiles/*.json
+backend/data/profiles/*.md
+1797832535136-tomato_ads_v1/
+
+# Logs
+*.log
+logs/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

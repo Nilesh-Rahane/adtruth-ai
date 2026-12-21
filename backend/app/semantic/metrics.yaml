@@ -1,0 +1,424 @@
+version: "1.0.0"
+layer_name: "adtruth_semantic_metrics"
+description: >
+  Centralized metric definitions for AdTruth AI resolving all open ambiguities
+  from metric_spec.md (v0.3). Every metric references exclusively DuckDB `clean`
+  schema tables.
+
+global_conventions:
+  currency: "INR"
+  timezone: "IST (Asia/Kolkata)"
+  dataset_period:
+    start_date: "2026-04-06"
+    end_date: "2026-10-04"
+    total_days: 182
+  week_definition:
+    canonical: "ISO-8601 Monday-Sunday week (`iso_week`, e.g., `2026-W35`)"
+    dataset_relative_alias: >
+      `dataset_week` (1..27, starting Monday 2026-04-06 = week 1). Note that
+      2026-04-06..2026-04-12 is ISO `2026-W15` and dataset week 1; 2026-08-24..2026-08-30
+      is ISO `2026-W35` and dataset week 21 (the Kolkata Android 7.4.0 outage week).
+  revenue_definition:
+    canonical: "items_value_inr"
+    rationale: >
+      Excludes delivery_fee_inr (logistics pass-through) and uses pre-discount
+      items_value_inr to reflect food GMV consistently with platform conventions.
+      Alternative definitions (`gross_order_value_inr`, `net_items_value_inr`) are
+      retained in `clean.orders` for sensitivity checks.
+  attribution_definition:
+    model: "last_click_same_restaurant_same_customer"
+    window_hours: 24
+    rationale: >
+      24 hours balances same-day meal intent against spurious long-tail overlap;
+      last-click prevents double-counting a single order across multiple clicks.
+      Note: 24h click attribution still suffers from severe selection/organic bias
+      and must NEVER be interpreted as causal incrementality.
+  impressions_definition:
+    canonical: "viewable_impressions"
+    rationale: >
+      Viewable impressions better represent actual user exposure than raw served
+      impressions (off-screen/unviewed slots). Served `impressions` CTR is documented
+      as a secondary comparison metric for sales-team reconciliation.
+  active_campaign_definition:
+    rule: "campaign_date BETWEEN start_date AND end_date AND is_valid_date_range = TRUE"
+    note: >
+      368 clicks (INR 3,560.54) and 271 impression rows (15,400 served / 10,010 viewable)
+      fall 1-3 days prior to `campaigns.start_date`. Headline billing metrics include
+      all recorded clicks/impressions; `is_in_campaign_window = TRUE` supports sensitivity
+      checks.
+  order_status_treatment:
+    delivered: "Included in GMV, AOV, attributed orders, ROAS, and all-attempt denominators."
+    cancelled: "Excluded from realized GMV/AOV/ROAS; included in order-attempt denominators."
+    payment_failed: "Excluded from realized GMV/AOV/ROAS; included in order-attempt denominators."
+  known_rollout_dates:
+    wave_1_cities: ["Bengaluru", "Hyderabad", "Pune", "Chennai"]
+    wave_1_launch_date: "2026-06-01"
+    wave_2_cities: ["Ahmedabad", "Delhi", "Jaipur", "Kolkata", "Mumbai"]
+    wave_2_launch_date: "2026-07-27"
+
+metrics:
+  gmv:
+    display_name: "Gross Merchandise Value (GMV)"
+    unit: "INR"
+    metric_type: "additive"
+    requires_causal_model: false
+    business_definition: >
+      Total food items value (items_value_inr) across all deduplicated,
+      delivered orders within the analysis period.
+    numerator: "SUM(items_value_inr) for deduplicated delivered orders"
+    denominator: "None (level metric)"
+    required_filters:
+      - "clean.orders (deduplicated on order_id; 811,935 unique orders)"
+      - "is_delivered = TRUE"
+    attribution_window: "Not applicable"
+    cancelled_and_failed_treatment: >
+      Excluded. Cancelled (32,098 raw / deduplicated subset) and payment_failed
+      orders generate zero realized marketplace GMV.
+    known_limitations:
+      - "Uses pre-discount items_value_inr; excludes delivery_fee_inr and does not deduct discount_inr."
+      - "Includes 397 unique delivered/attempted orders with NULL customer_id (no synthetic imputation)."
+      - "Kolkata week 21 (2026-08-24..2026-08-30) reflects a real Android 7.4.0 UPI outage that depressed delivered GMV."
+    sql: |
+      SELECT ROUND(SUM(items_value_inr), 2) AS value
+      FROM clean.orders
+      WHERE is_delivered = TRUE
+
+  ad_spend:
+    display_name: "Boost Ad Spend"
+    unit: "INR"
+    metric_type: "additive"
+    requires_causal_model: false
+    business_definition: >
+      Total cost billed to restaurants for all recorded Boost ad clicks.
+    numerator: "SUM(cost_inr) across clean.ad_clicks"
+    denominator: "None (level metric)"
+    required_filters:
+      - "clean.ad_clicks (all 804,876 clicks retained)"
+    attribution_window: "Not applicable"
+    cancelled_and_failed_treatment: >
+      Not applicable (clicks are billed on CPC basis regardless of downstream order status).
+    known_limitations:
+      - "Includes 368 pre-campaign-start clicks totaling INR 3,560.54 (0.046% of total spend); filter `is_in_campaign_window = TRUE` for strict scheduled-window sensitivity."
+      - "Includes 1 rapid-tap click pair (K0449858, K0449863) sharing customer/restaurant/minute with distinct click_ids and costs."
+      - "Zero web ad clicks exist in the export; spend covers android and ios only."
+    sql: |
+      SELECT ROUND(SUM(cost_inr), 2) AS value
+      FROM clean.ad_clicks
+
+  ctr:
+    display_name: "Click-Through Rate (CTR)"
+    unit: "ratio"
+    metric_type: "ratio"
+    requires_causal_model: false
+    business_definition: >
+      Ratio of recorded Boost clicks to viewable impressions, measuring user
+      engagement with ads that were actually visible on screen.
+    numerator: "COUNT(*) from clean.ad_clicks"
+    denominator: "SUM(viewable_impressions) from clean.ad_impressions"
+    required_filters:
+      - "clean.ad_clicks and clean.ad_impressions joined at aggregate level"
+      - "Canonical denominator uses viewable_impressions (served impressions CTR available as alternative)"
+    attribution_window: "Same-period aggregate (no click-to-order window)"
+    cancelled_and_failed_treatment: "Not applicable (pre-checkout funnel metric)."
+    known_limitations:
+      - "Uses viewable_impressions rather than raw served impressions; CTR against served impressions will be lower by ~35%."
+      - "Includes 368 pre-campaign-start clicks paired with 271 pre-campaign-start impression rows (all 368 match an impression row on campaign_id + date)."
+      - "ad_impressions is aggregated at (campaign_id, date) with no platform breakdown, so platform-specific CTR cannot be computed from this dataset."
+    sql: |
+      SELECT
+        CAST(
+          (SELECT COUNT(*) FROM clean.ad_clicks) AS DOUBLE
+        ) / NULLIF(
+          (SELECT SUM(viewable_impressions) FROM clean.ad_impressions), 0
+        ) AS value
+    alternatives:
+      served_impressions_ctr_sql: |
+        SELECT
+          CAST(
+            (SELECT COUNT(*) FROM clean.ad_clicks) AS DOUBLE
+          ) / NULLIF(
+            (SELECT SUM(impressions) FROM clean.ad_impressions), 0
+          ) AS value
+
+  click_conversion_rate:
+    display_name: "Click-to-Order Conversion Rate (24h Last-Click)"
+    unit: "ratio"
+    metric_type: "ratio"
+    requires_causal_model: false
+    business_definition: >
+      Share of recorded Boost clicks that were the winning last-click touchpoint
+      for a delivered order from the same customer and restaurant within 24 hours.
+    numerator: "COUNT(DISTINCT converting click_id) under 24h last-click attribution for delivered orders"
+    denominator: "COUNT(*) total clicks in clean.ad_clicks"
+    required_filters:
+      - "clean.orders.is_delivered = TRUE"
+      - "clean.orders.customer_id IS NOT NULL"
+      - "clean.ad_clicks.customer_id IS NOT NULL"
+      - "Matching restaurant_id and customer_id"
+      - "0 <= order_ts - click_ts <= 24 hours"
+      - "Last-click tie-break: ORDER BY click_ts DESC, click_id DESC"
+    attribution_window: "24 hours post-click (last-click)"
+    cancelled_and_failed_treatment: >
+      Cancelled and payment_failed orders are excluded from converting clicks.
+    known_limitations:
+      - "Observational attribution only: cannot separate genuinely incremental orders from customers who would have ordered organically."
+      - "397 deduplicated orders with NULL customer_id cannot be matched to clicks."
+      - "Strict last-click avoids double-counting orders across multiple clicks; any-touch click conversion will be higher."
+      - "Timestamps have 1-minute resolution; same-minute click and order (`order_ts = click_ts`) are included."
+    sql: |
+      WITH matched AS (
+        SELECT
+          o.order_id,
+          k.click_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY o.order_id
+            ORDER BY k.click_ts DESC, k.click_id DESC
+          ) AS rn
+        FROM clean.orders o
+        JOIN clean.ad_clicks k
+          ON o.customer_id = k.customer_id
+         AND o.restaurant_id = k.restaurant_id
+         AND o.order_ts >= k.click_ts
+         AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR
+        WHERE o.is_delivered = TRUE
+          AND o.customer_id IS NOT NULL
+          AND k.customer_id IS NOT NULL
+      )
+      SELECT
+        CAST((SELECT COUNT(DISTINCT click_id) FROM matched WHERE rn = 1) AS DOUBLE)
+        / NULLIF((SELECT COUNT(*) FROM clean.ad_clicks), 0) AS value
+
+  attributed_orders:
+    display_name: "Attributed Orders (24h Last-Click)"
+    unit: "orders"
+    metric_type: "additive"
+    requires_causal_model: false
+    business_definition: >
+      Count of unique delivered orders preceded by at least one Boost click from
+      the same customer at the same restaurant within 24 hours, assigned to the
+      most recent click.
+    numerator: "COUNT(DISTINCT order_id) matching 24h last-click rule"
+    denominator: "None (level metric)"
+    required_filters:
+      - "clean.orders.is_delivered = TRUE"
+      - "clean.orders.customer_id IS NOT NULL"
+      - "clean.ad_clicks.customer_id IS NOT NULL"
+      - "Same customer_id and restaurant_id"
+      - "0 <= order_ts - click_ts <= 24 hours"
+    attribution_window: "24 hours post-click (last-click)"
+    cancelled_and_failed_treatment: >
+      Excluded from attributed delivered orders.
+    known_limitations:
+      - "Includes organic/repeat buyers who clicked an ad while already intending to order (self-selection bias)."
+      - "Does not capture view-through conversions (impressions without clicks) or cross-restaurant halo effects."
+      - "Excludes 397 orders with NULL customer_id."
+    sql: |
+      WITH matched AS (
+        SELECT
+          o.order_id,
+          ROW_NUMBER() OVER (
+            PARTITION BY o.order_id
+            ORDER BY k.click_ts DESC, k.click_id DESC
+          ) AS rn
+        FROM clean.orders o
+        JOIN clean.ad_clicks k
+          ON o.customer_id = k.customer_id
+         AND o.restaurant_id = k.restaurant_id
+         AND o.order_ts >= k.click_ts
+         AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR
+        WHERE o.is_delivered = TRUE
+          AND o.customer_id IS NOT NULL
+          AND k.customer_id IS NOT NULL
+      )
+      SELECT COUNT(*) AS value
+      FROM matched
+      WHERE rn = 1
+
+  click_attributed_roas:
+    display_name: "Click-Attributed ROAS (24h Last-Click)"
+    unit: "ratio (x)"
+    metric_type: "ratio"
+    requires_causal_model: false
+    business_definition: >
+      Gross food items value (items_value_inr) of delivered orders attributed
+      via 24-hour last-click divided by total Boost ad spend. Reconciles
+      observational sales reporting against true causal incrementality.
+    numerator: "SUM(items_value_inr) of delivered 24h last-click attributed orders"
+    denominator: "SUM(cost_inr) of all clicks in clean.ad_clicks"
+    required_filters:
+      - "Same filters as attributed_orders for numerator"
+      - "All recorded clicks in clean.ad_clicks for denominator"
+    attribution_window: "24 hours post-click (last-click)"
+    cancelled_and_failed_treatment: >
+      Excluded from numerator revenue; click spend remains in denominator.
+    known_limitations:
+      - "Overstates true ad effectiveness whenever loyal/organic customers click ads before placing an order they would have placed anyway."
+      - "Sensitivity to attribution window (1h vs 24h vs 7d) and revenue basis (items_value_inr vs net_items_value_inr) can materially shift reported ROAS."
+    sql: |
+      WITH matched AS (
+        SELECT
+          o.order_id,
+          o.items_value_inr,
+          ROW_NUMBER() OVER (
+            PARTITION BY o.order_id
+            ORDER BY k.click_ts DESC, k.click_id DESC
+          ) AS rn
+        FROM clean.orders o
+        JOIN clean.ad_clicks k
+          ON o.customer_id = k.customer_id
+         AND o.restaurant_id = k.restaurant_id
+         AND o.order_ts >= k.click_ts
+         AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR
+        WHERE o.is_delivered = TRUE
+          AND o.customer_id IS NOT NULL
+          AND k.customer_id IS NOT NULL
+      )
+      SELECT
+        COALESCE((SELECT SUM(items_value_inr) FROM matched WHERE rn = 1), 0.0)
+        / NULLIF((SELECT SUM(cost_inr) FROM clean.ad_clicks), 0.0) AS value
+
+  average_order_value:
+    display_name: "Average Order Value (AOV)"
+    unit: "INR"
+    metric_type: "ratio"
+    requires_causal_model: false
+    business_definition: >
+      Mean food items value (items_value_inr) per deduplicated delivered order.
+    numerator: "SUM(items_value_inr) for delivered orders"
+    denominator: "COUNT(*) for delivered orders"
+    required_filters:
+      - "clean.orders (deduplicated on order_id)"
+      - "is_delivered = TRUE"
+    attribution_window: "Not applicable"
+    cancelled_and_failed_treatment: "Excluded from both numerator and denominator."
+    known_limitations:
+      - "Excludes delivery_fee_inr and does not deduct discount_inr."
+      - "Comparing post-launch AOV between Boost adopters and non-adopters without controlling for baseline restaurant price mix causes selection bias."
+    sql: |
+      SELECT ROUND(AVG(items_value_inr), 2) AS value
+      FROM clean.orders
+      WHERE is_delivered = TRUE
+
+  cancellation_rate:
+    display_name: "Order Cancellation Rate"
+    unit: "ratio"
+    metric_type: "ratio"
+    requires_causal_model: false
+    business_definition: >
+      Share of unique order attempts (all statuses) that ended in `cancelled`.
+    numerator: "COUNT(*) where is_cancelled = TRUE"
+    denominator: "COUNT(*) across all deduplicated orders in clean.orders"
+    required_filters:
+      - "clean.orders (deduplicated on order_id)"
+    attribution_window: "Not applicable"
+    cancelled_and_failed_treatment: >
+      Cancelled orders are the numerator; both cancelled and payment_failed
+      orders remain in the total-attempts denominator.
+    known_limitations:
+      - "Does not distinguish customer-initiated vs restaurant-initiated cancellations (reason code unavailable in source export)."
+    sql: |
+      SELECT
+        CAST(SUM(CASE WHEN is_cancelled = TRUE THEN 1 ELSE 0 END) AS DOUBLE)
+        / NULLIF(COUNT(*), 0) AS value
+      FROM clean.orders
+
+  payment_failure_rate:
+    display_name: "Payment Failure Rate"
+    unit: "ratio"
+    metric_type: "ratio"
+    requires_causal_model: false
+    business_definition: >
+      Share of unique order attempts (all statuses) that ended in `payment_failed`.
+    numerator: "COUNT(*) where is_payment_failed = TRUE"
+    denominator: "COUNT(*) across all deduplicated orders in clean.orders"
+    required_filters:
+      - "clean.orders (deduplicated on order_id)"
+    attribution_window: "Not applicable"
+    cancelled_and_failed_treatment: >
+      payment_failed orders are the numerator; both cancelled and payment_failed
+      orders remain in the total-attempts denominator.
+    known_limitations:
+      - "Heavily influenced by the Kolkata Android 7.4.0 UPI outage (2026-08-24..2026-08-29: 607 failed UPI attempts out of 942, 64.44% failure rate). Filter `is_kolkata_v740_incident = FALSE` for steady-state baseline."
+    sql: |
+      SELECT
+        CAST(SUM(CASE WHEN is_payment_failed = TRUE THEN 1 ELSE 0 END) AS DOUBLE)
+        / NULLIF(COUNT(*), 0) AS value
+      FROM clean.orders
+
+  incremental_orders:
+    display_name: "Incremental Orders (Causal DiD Estimand)"
+    unit: "orders"
+    metric_type: "causal_estimate"
+    requires_causal_model: true
+    status: "deferred_to_causal_inference_stage"
+    business_definition: >
+      Additional delivered orders causally generated by Boost advertising that
+      would NOT have occurred in the counterfactual absence of Boost, estimated
+      via staggered Difference-in-Differences (DiD) comparing treated vs
+      never-treated restaurants across pre- and post-launch periods.
+    numerator: "ATT_orders * treated_restaurant_post_periods (from DiD estimator)"
+    denominator: "None (causal level estimate)"
+    required_filters:
+      - "Panel built at (restaurant_id, date) or (restaurant_id, iso_week) from clean.orders"
+      - "is_delivered = TRUE for outcome variable"
+      - "Control for city-day shocks (rain_mm, is_festival, sessions)"
+      - "Explicitly handle/exclude Kolkata Android 7.4.0 outage (2026-08-24..2026-08-29)"
+      - "Respect staggered Wave 1 (2026-06-01) and Wave 2 (2026-07-27) rollout & campaign start dates"
+    attribution_window: "Campaign treatment period (post start_date) vs pre-period baseline"
+    cancelled_and_failed_treatment: >
+      Excluded from delivered-order outcome; run secondary check on total order
+      attempts to prevent confounding from Kolkata UPI payment failures.
+    known_limitations:
+      - "Restaurants self-selected into buying Boost (not randomized); parallel trends assumption MUST be tested empirically before interpreting DiD estimates."
+      - "Staggered adoption can bias naive two-way fixed effects (TWFE) if treatment effects are heterogeneous over time."
+      - "NOT computed in this data foundation step; placeholder estimates are prohibited."
+    sql: null
+    sql_panel_template: |
+      -- Base panel template for upcoming staggered DiD causal inference stage
+      SELECT
+        r.restaurant_id,
+        r.city,
+        r.cuisine,
+        cal.date,
+        cal.rain_mm,
+        cal.is_festival,
+        COALESCE(o.delivered_orders, 0) AS delivered_orders,
+        COALESCE(o.delivered_gmv_inr, 0.0) AS delivered_gmv_inr,
+        (c.campaign_id IS NOT NULL AND cal.date BETWEEN c.start_date AND c.end_date) AS is_treated_active,
+        (cal.date = DATE '2026-08-24' AND r.city = 'Kolkata') AS incident_window_start_note
+      FROM clean.restaurants r
+      CROSS JOIN (SELECT DISTINCT date FROM clean.calendar) d
+      JOIN clean.calendar cal ON cal.city = r.city AND cal.date = d.date
+      LEFT JOIN clean.campaigns c ON c.restaurant_id = r.restaurant_id
+      LEFT JOIN (
+        SELECT
+          restaurant_id,
+          order_date,
+          COUNT(*) FILTER (WHERE is_delivered) AS delivered_orders,
+          SUM(items_value_inr) FILTER (WHERE is_delivered) AS delivered_gmv_inr
+        FROM clean.orders
+        GROUP BY 1, 2
+      ) o ON o.restaurant_id = r.restaurant_id AND o.order_date = cal.date
+
+  incremental_roas:
+    display_name: "Incremental ROAS (Causal DiD Estimand)"
+    unit: "ratio (x)"
+    metric_type: "causal_estimate"
+    requires_causal_model: true
+    status: "deferred_to_causal_inference_stage"
+    business_definition: >
+      Counterfactual incremental delivered food GMV (items_value_inr) causally
+      created by Boost advertising divided by total Boost ad spend.
+    numerator: "Causal incremental delivered GMV (from staggered DiD model)"
+    denominator: "SUM(cost_inr) from clean.ad_clicks over the corresponding treatment window"
+    required_filters:
+      - "Matched treatment cohort and evaluation window matching incremental_orders"
+      - "Same confounder handling for Kolkata Android 7.4.0 outage, rain, and festivals"
+    attribution_window: "Campaign treatment period (post start_date) vs pre-period baseline"
+    cancelled_and_failed_treatment: >
+      Excluded from delivered GMV numerator; CPC spend remains in denominator.
+    known_limitations:
+      - "Must report confidence intervals (clustered standard errors at restaurant/city level)."
+      - "Sensitive to self-selection bias if parallel trends fail."
+      - "NOT computed in this data foundation step; placeholder estimates are prohibited."
+    sql: null
