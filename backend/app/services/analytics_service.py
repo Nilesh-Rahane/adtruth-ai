@@ -400,19 +400,19 @@ class AnalyticsService:
         audit = _read_json_if_exists(self.profiles_dir / "data_audit.json")
         validation = _read_json_if_exists(self.profiles_dir / "validation_report.json")
         causal = _read_json_if_exists(self.profiles_dir / "causal_results.json")
+        if audit is None or validation is None or causal is None:
+            raise FileNotFoundError(
+                "Required anomaly audit artifacts not found in profiles_dir."
+            )
         return {
-            "audit_findings": audit.get("findings") if audit else None,
-            "validation_summary": (
-                {
-                    "all_passed": validation["all_passed"],
-                    "passed_count": validation["passed_count"],
-                    "warn_count": validation["warn_count"],
-                    "fail_count": validation["fail_count"],
-                }
-                if validation
-                else None
-            ),
-            "kolkata_causal_sensitivity": causal.get("kolkata_sensitivity") if causal else None,
+            "audit_findings": audit.get("findings"),
+            "validation_summary": {
+                "all_passed": validation["all_passed"],
+                "passed_count": validation["passed_count"],
+                "warn_count": validation["warn_count"],
+                "fail_count": validation["fail_count"],
+            },
+            "kolkata_causal_sensitivity": causal.get("kolkata_sensitivity"),
             "caveats": [
                 "All source CSV anomalies are preserved in `raw.*` and flagged (not silently deleted) in `clean.*`, except reconciled duplicate `order_id` rows archived in `clean.orders_rejected_duplicates`.",
                 "Kolkata Android 7.4.0 UPI failure outage occurred in dataset week 21 (ISO 2026-W35, Aug 24-29 2026).",

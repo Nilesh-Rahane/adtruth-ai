@@ -36,6 +36,10 @@ backend/data/processed/*.parquet
 backend/data/processed/*.csv
 backend/data/profiles/*.json
 backend/data/profiles/*.md
+!backend/data/profiles/business_questions.json
+!backend/data/profiles/causal_results.json
+!backend/data/profiles/data_audit.json
+!backend/data/profiles/validation_report.json
 1797832535136-tomato_ads_v1/
 
 # Logs

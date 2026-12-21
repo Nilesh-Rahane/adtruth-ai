@@ -1,0 +1,612 @@
+{
+  "generated_at_utc": "2026-12-21T13:16:06.890952+00:00",
+  "source_schema": "clean",
+  "period": "2026-04-06 to 2026-10-04 (26 complete ISO weeks, IST)",
+  "question_count": 15,
+  "questions": [
+    {
+      "id": 1,
+      "question": "What was total GMV over the six months?",
+      "metric_key": "gmv",
+      "answer": "INR 440,228,493.00",
+      "value": 440228493.0,
+      "unit": "INR",
+      "details": {
+        "gmv_delivered_items_inr": 440228493.0,
+        "gmv_delivered_incl_delivery_inr": 452819303.0,
+        "gmv_delivered_net_after_discount_inr": 425555587.0,
+        "gmv_all_attempts_items_inr": 466038637.0,
+        "delivered_orders": 766975,
+        "total_unique_orders": 811935
+      },
+      "filters": "clean.orders deduplicated on order_id; is_delivered = TRUE; items_value_inr (pre-discount food value).",
+      "caveat": "Excludes cancelled (32,060) and payment_failed (12,900) attempts, excludes delivery fees (INR 12.59M), and does not deduct discounts (INR 14.67M). See details for alternative bases.",
+      "sql": "SELECT\n                ROUND(SUM(items_value_inr) FILTER (WHERE is_delivered), 2) AS gmv_delivered_items_inr,\n                ROUND(SUM(gross_order_value_inr) FILTER (WHERE is_delivered), 2) AS gmv_delivered_incl_delivery_inr,\n                ROUND(SUM(net_items_value_inr) FILTER (WHERE is_delivered), 2) AS gmv_delivered_net_after_discount_inr,\n                ROUND(SUM(items_value_inr), 2) AS gmv_all_attempts_items_inr,\n                COUNT(*) FILTER (WHERE is_delivered) AS delivered_orders,\n                COUNT(*) AS total_unique_orders\n            FROM clean.orders"
+    },
+    {
+      "id": 2,
+      "question": "How many restaurants ran Boost at least once?",
+      "metric_key": "boost_restaurant_count",
+      "answer": "411 of 1080 restaurants (38.06%)",
+      "value": 411,
+      "unit": "restaurants",
+      "details": {
+        "restaurants_with_campaign": 411,
+        "restaurants_with_clicks": 411,
+        "restaurants_with_impressions": 411,
+        "total_restaurants": 1080,
+        "objective_orders": 317,
+        "objective_visibility": 94,
+        "share_of_all_restaurants": 0.380556
+      },
+      "filters": "Distinct restaurant_id in clean.campaigns (1:1 match with clean.ad_clicks and clean.ad_impressions).",
+      "caveat": "All 411 restaurants ran exactly 1 campaign each (317 orders objective, 94 visibility objective).",
+      "sql": "SELECT\n                (SELECT COUNT(DISTINCT restaurant_id) FROM clean.campaigns) AS restaurants_with_campaign,\n                (SELECT COUNT(DISTINCT restaurant_id) FROM clean.ad_clicks) AS restaurants_with_clicks,\n                (SELECT COUNT(DISTINCT restaurant_id) FROM clean.ad_impressions) AS restaurants_with_impressions,\n                (SELECT COUNT(*) FROM clean.restaurants) AS total_restaurants,\n                (SELECT COUNT(DISTINCT restaurant_id) FROM clean.campaigns WHERE objective = 'orders') AS objective_orders,\n                (SELECT COUNT(DISTINCT restaurant_id) FROM clean.campaigns WHERE objective = 'visibility') AS objective_visibility"
+    },
+    {
+      "id": 3,
+      "question": "What is the overall CTR of Boost?",
+      "metric_key": "ctr",
+      "answer": "3.5242% (viewable impressions) | 2.2937% (served impressions)",
+      "value": 0.035242,
+      "unit": "ratio",
+      "details": {
+        "total_clicks": 804876,
+        "viewable_impressions": 22838649.0,
+        "served_impressions": 35090638.0,
+        "ctr_viewable": 0.0352418394,
+        "ctr_served": 0.022937058,
+        "ctr_viewable_in_window": 0.0352411723
+      },
+      "filters": "Canonical CTR = total clicks / SUM(viewable_impressions) across clean.ad_clicks and clean.ad_impressions.",
+      "caveat": "Served-impressions CTR is ~35% lower because only 65.1% of served impressions were viewable. Pre-campaign-start rows barely move CTR (0.0001 pp).",
+      "sql": "SELECT\n                (SELECT COUNT(*) FROM clean.ad_clicks) AS total_clicks,\n                (SELECT SUM(viewable_impressions) FROM clean.ad_impressions) AS viewable_impressions,\n                (SELECT SUM(impressions) FROM clean.ad_impressions) AS served_impressions,\n                CAST((SELECT COUNT(*) FROM clean.ad_clicks) AS DOUBLE) /\n                    NULLIF((SELECT SUM(viewable_impressions) FROM clean.ad_impressions), 0) AS ctr_viewable,\n                CAST((SELECT COUNT(*) FROM clean.ad_clicks) AS DOUBLE) /\n                    NULLIF((SELECT SUM(impressions) FROM clean.ad_impressions), 0) AS ctr_served,\n                CAST((SELECT COUNT(*) FROM clean.ad_clicks WHERE is_in_campaign_window) AS DOUBLE) /\n                    NULLIF((SELECT SUM(viewable_impressions) FROM clean.ad_impressions WHERE is_in_campaign_window), 0) AS ctr_viewable_in_window"
+    },
+    {
+      "id": 4,
+      "question": "What share of Boost clicks led to an order?",
+      "metric_key": "click_conversion_rate",
+      "answer": "5.2368% (24h last-click winning clicks; 5.25% any-touch 24h)",
+      "value": 0.052368,
+      "unit": "ratio",
+      "details": {
+        "total_clicks": 804876,
+        "winning_last_clicks_24h": 42150,
+        "attributed_orders_24h": 42176,
+        "any_touch_clicks_24h": 42243,
+        "any_touch_clicks_1h": 1749,
+        "conv_rate_last_click_24h": 0.0523683151,
+        "conv_rate_any_touch_24h": 0.0524838609,
+        "conv_rate_any_touch_1h": 0.0021730055
+      },
+      "filters": "Delivered orders matched to same (customer_id, restaurant_id) click within 0..24h (last-click tie-break).",
+      "caveat": "Observational correlation only \u2014 includes loyal/repeat buyers who would have ordered organically. Excludes 397 orders with NULL customer_id.",
+      "sql": "WITH last_click_24h AS (\n                SELECT\n                    o.order_id,\n                    k.click_id,\n                    ROW_NUMBER() OVER (PARTITION BY o.order_id ORDER BY k.click_ts DESC, k.click_id DESC) AS rn\n                FROM clean.orders o\n                JOIN clean.ad_clicks k\n                  ON o.customer_id = k.customer_id\n                 AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts\n                 AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            ),\n            any_touch_24h AS (\n                SELECT COUNT(DISTINCT k.click_id) AS any_touch_clicks_24h\n                FROM clean.ad_clicks k\n                JOIN clean.orders o\n                  ON o.customer_id = k.customer_id\n                 AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts\n                 AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            ),\n            any_touch_1h AS (\n                SELECT COUNT(DISTINCT k.click_id) AS any_touch_clicks_1h\n                FROM clean.ad_clicks k\n                JOIN clean.orders o\n                  ON o.customer_id = k.customer_id\n                 AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts\n                 AND o.order_ts <= k.click_ts + INTERVAL 1 HOUR\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            )\n            SELECT\n                (SELECT COUNT(*) FROM clean.ad_clicks) AS total_clicks,\n                (SELECT COUNT(DISTINCT click_id) FROM last_click_24h WHERE rn = 1) AS winning_last_clicks_24h,\n                (SELECT COUNT(*) FROM last_click_24h WHERE rn = 1) AS attributed_orders_24h,\n                (SELECT any_touch_clicks_24h FROM any_touch_24h) AS any_touch_clicks_24h,\n                (SELECT any_touch_clicks_1h FROM any_touch_1h) AS any_touch_clicks_1h,\n                CAST((SELECT COUNT(DISTINCT click_id) FROM last_click_24h WHERE rn = 1) AS DOUBLE) /\n                    (SELECT COUNT(*) FROM clean.ad_clicks) AS conv_rate_last_click_24h,\n                CAST((SELECT any_touch_clicks_24h FROM any_touch_24h) AS DOUBLE) /\n                    (SELECT COUNT(*) FROM clean.ad_clicks) AS conv_rate_any_touch_24h,\n                CAST((SELECT any_touch_clicks_1h FROM any_touch_1h) AS DOUBLE) /\n                    (SELECT COUNT(*) FROM clean.ad_clicks) AS conv_rate_any_touch_1h"
+    },
+    {
+      "id": 5,
+      "question": "What was total ad spend?",
+      "metric_key": "ad_spend",
+      "answer": "INR 7,774,394.02",
+      "value": 7774394.02,
+      "unit": "INR",
+      "details": {
+        "total_ad_spend_inr": 7774394.02,
+        "in_window_ad_spend_inr": 7770833.48,
+        "pre_start_ad_spend_inr": 3560.54,
+        "total_clicks": 804876,
+        "avg_cpc_inr": 9.6591
+      },
+      "filters": "SUM(cost_inr) across all 804,876 rows in clean.ad_clicks.",
+      "caveat": "Includes INR 3,560.54 (0.046%) from 368 pre-campaign-start clicks that align with real impressions.",
+      "sql": "SELECT\n                ROUND(SUM(cost_inr), 2) AS total_ad_spend_inr,\n                ROUND(SUM(cost_inr) FILTER (WHERE is_in_campaign_window), 2) AS in_window_ad_spend_inr,\n                ROUND(SUM(cost_inr) FILTER (WHERE is_pre_campaign_start), 2) AS pre_start_ad_spend_inr,\n                COUNT(*) AS total_clicks,\n                ROUND(AVG(cost_inr), 4) AS avg_cpc_inr\n            FROM clean.ad_clicks"
+    },
+    {
+      "id": 6,
+      "question": "What is the ROAS of Boost the way sales measures it?",
+      "metric_key": "click_attributed_roas",
+      "answer": "3.12x (24h last-click delivered items_value_inr)",
+      "value": 3.1243,
+      "unit": "x",
+      "details": {
+        "total_ad_spend_inr": 7774394.02,
+        "attributed_gmv_24h_inr": 24289200.0,
+        "roas_24h_items_value": 3.1242563649,
+        "roas_24h_gross_value": 3.2133128236,
+        "roas_24h_net_value": 3.0208531931,
+        "roas_1h_items_value": 0.1292559906,
+        "roas_7d_items_value": 3.7867925042
+      },
+      "filters": "Last-click 24h window, same customer & restaurant, delivered orders, items_value_inr / total ad_spend.",
+      "caveat": "Matches sales' ~3x claim, but observational click attribution severely overstates true incrementality due to organic/repeat self-selection. See /api/v1/analytics/incrementality for causal DiD estimates.",
+      "sql": "WITH spend AS (\n                SELECT SUM(cost_inr) AS total_spend FROM clean.ad_clicks\n            ),\n            lc_24h AS (\n                SELECT o.order_id, o.items_value_inr, o.gross_order_value_inr, o.net_items_value_inr,\n                    ROW_NUMBER() OVER (PARTITION BY o.order_id ORDER BY k.click_ts DESC, k.click_id DESC) AS rn\n                FROM clean.orders o\n                JOIN clean.ad_clicks k\n                  ON o.customer_id = k.customer_id AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            ),\n            lc_7d AS (\n                SELECT o.order_id, o.items_value_inr,\n                    ROW_NUMBER() OVER (PARTITION BY o.order_id ORDER BY k.click_ts DESC, k.click_id DESC) AS rn\n                FROM clean.orders o\n                JOIN clean.ad_clicks k\n                  ON o.customer_id = k.customer_id AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts AND o.order_ts <= k.click_ts + INTERVAL 7 DAY\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            ),\n            lc_1h AS (\n                SELECT o.order_id, o.items_value_inr,\n                    ROW_NUMBER() OVER (PARTITION BY o.order_id ORDER BY k.click_ts DESC, k.click_id DESC) AS rn\n                FROM clean.orders o\n                JOIN clean.ad_clicks k\n                  ON o.customer_id = k.customer_id AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts AND o.order_ts <= k.click_ts + INTERVAL 1 HOUR\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            )\n            SELECT\n                ROUND((SELECT total_spend FROM spend), 2) AS total_ad_spend_inr,\n                ROUND((SELECT SUM(items_value_inr) FROM lc_24h WHERE rn = 1), 2) AS attributed_gmv_24h_inr,\n                (SELECT SUM(items_value_inr) FROM lc_24h WHERE rn = 1) / (SELECT total_spend FROM spend) AS roas_24h_items_value,\n                (SELECT SUM(gross_order_value_inr) FROM lc_24h WHERE rn = 1) / (SELECT total_spend FROM spend) AS roas_24h_gross_value,\n                (SELECT SUM(net_items_value_inr) FROM lc_24h WHERE rn = 1) / (SELECT total_spend FROM spend) AS roas_24h_net_value,\n                (SELECT SUM(items_value_inr) FROM lc_1h WHERE rn = 1) / (SELECT total_spend FROM spend) AS roas_1h_items_value,\n                (SELECT SUM(items_value_inr) FROM lc_7d WHERE rn = 1) / (SELECT total_spend FROM spend) AS roas_7d_items_value"
+    },
+    {
+      "id": 7,
+      "question": "Which city has the highest CTR?",
+      "metric_key": "ctr_by_city",
+      "answer": "Ahmedabad (5.1146% viewable CTR; served CTR leader: Ahmedabad at 3.3280%)",
+      "value": "Ahmedabad",
+      "unit": "city",
+      "details": {
+        "top_city": {
+          "city": "Ahmedabad",
+          "clicks": 73929,
+          "viewable_impressions": 1445438.0,
+          "served_impressions": 2221401.0,
+          "ctr_viewable": 0.0511464345,
+          "ctr_served": 0.0332803488
+        },
+        "all_cities": [
+          {
+            "city": "Ahmedabad",
+            "clicks": 73929,
+            "viewable_impressions": 1445438.0,
+            "served_impressions": 2221401.0,
+            "ctr_viewable": 0.0511464345,
+            "ctr_served": 0.0332803488
+          },
+          {
+            "city": "Mumbai",
+            "clicks": 73812,
+            "viewable_impressions": 1713026.0,
+            "served_impressions": 2633825.0,
+            "ctr_viewable": 0.043088663,
+            "ctr_served": 0.028024641
+          },
+          {
+            "city": "Chennai",
+            "clicks": 118891,
+            "viewable_impressions": 2839361.0,
+            "served_impressions": 4367656.0,
+            "ctr_viewable": 0.0418724495,
+            "ctr_served": 0.0272207793
+          },
+          {
+            "city": "Kolkata",
+            "clicks": 62888,
+            "viewable_impressions": 1550908.0,
+            "served_impressions": 2384405.0,
+            "ctr_viewable": 0.0405491493,
+            "ctr_served": 0.026374714
+          },
+          {
+            "city": "Hyderabad",
+            "clicks": 110416,
+            "viewable_impressions": 3162585.0,
+            "served_impressions": 4857863.0,
+            "ctr_viewable": 0.0349132118,
+            "ctr_served": 0.0227293359
+          },
+          {
+            "city": "Jaipur",
+            "clicks": 81418,
+            "viewable_impressions": 2348556.0,
+            "served_impressions": 3613159.0,
+            "ctr_viewable": 0.0346672594,
+            "ctr_served": 0.022533744
+          },
+          {
+            "city": "Pune",
+            "clicks": 103396,
+            "viewable_impressions": 3447034.0,
+            "served_impressions": 5289426.0,
+            "ctr_viewable": 0.0299956426,
+            "ctr_served": 0.0195476787
+          },
+          {
+            "city": "Bengaluru",
+            "clicks": 112869,
+            "viewable_impressions": 3933382.0,
+            "served_impressions": 6035995.0,
+            "ctr_viewable": 0.0286951534,
+            "ctr_served": 0.0186993197
+          },
+          {
+            "city": "Delhi",
+            "clicks": 67257,
+            "viewable_impressions": 2398359.0,
+            "served_impressions": 3686908.0,
+            "ctr_viewable": 0.0280429243,
+            "ctr_served": 0.0182421151
+          }
+        ]
+      },
+      "filters": "Aggregated from clean.ad_clicks and clean.ad_impressions joined via canonical restaurant city.",
+      "caveat": "Differences across cities are relatively narrow \u2014 report both viewable and served CTR rankings.",
+      "sql": "WITH clicks AS (\n                SELECT city, COUNT(*) AS clicks FROM clean.ad_clicks GROUP BY city\n            ),\n            impr AS (\n                SELECT city, SUM(impressions) AS served_impressions, SUM(viewable_impressions) AS viewable_impressions\n                FROM clean.ad_impressions GROUP BY city\n            )\n            SELECT\n                c.city,\n                c.clicks,\n                i.viewable_impressions,\n                i.served_impressions,\n                CAST(c.clicks AS DOUBLE) / NULLIF(i.viewable_impressions, 0) AS ctr_viewable,\n                CAST(c.clicks AS DOUBLE) / NULLIF(i.served_impressions, 0) AS ctr_served\n            FROM clicks c\n            JOIN impr i ON c.city = i.city\n            ORDER BY ctr_viewable DESC"
+    },
+    {
+      "id": 8,
+      "question": "Which cuisine converts clicks to orders best?",
+      "metric_key": "conversion_by_cuisine",
+      "answer": "Pizza (5.9557% 24h last-click conversion)",
+      "value": "Pizza",
+      "unit": "cuisine",
+      "details": {
+        "top_cuisine": {
+          "cuisine": "Pizza",
+          "total_clicks": 106520,
+          "winning_clicks": 6344,
+          "attributed_orders": 6352,
+          "click_conversion_rate": 0.0595568907
+        },
+        "all_cuisines": [
+          {
+            "cuisine": "Pizza",
+            "total_clicks": 106520,
+            "winning_clicks": 6344,
+            "attributed_orders": 6352,
+            "click_conversion_rate": 0.0595568907
+          },
+          {
+            "cuisine": "Street Food",
+            "total_clicks": 106404,
+            "winning_clicks": 6105,
+            "attributed_orders": 6110,
+            "click_conversion_rate": 0.0573756626
+          },
+          {
+            "cuisine": "Chinese",
+            "total_clicks": 89556,
+            "winning_clicks": 4758,
+            "attributed_orders": 4761,
+            "click_conversion_rate": 0.0531287686
+          },
+          {
+            "cuisine": "Healthy",
+            "total_clicks": 108399,
+            "winning_clicks": 5676,
+            "attributed_orders": 5677,
+            "click_conversion_rate": 0.0523621067
+          },
+          {
+            "cuisine": "South Indian",
+            "total_clicks": 76598,
+            "winning_clicks": 3986,
+            "attributed_orders": 3987,
+            "click_conversion_rate": 0.0520379122
+          },
+          {
+            "cuisine": "Desserts",
+            "total_clicks": 98356,
+            "winning_clicks": 4954,
+            "attributed_orders": 4958,
+            "click_conversion_rate": 0.0503680508
+          },
+          {
+            "cuisine": "North Indian",
+            "total_clicks": 113895,
+            "winning_clicks": 5528,
+            "attributed_orders": 5532,
+            "click_conversion_rate": 0.0485359322
+          },
+          {
+            "cuisine": "Biryani",
+            "total_clicks": 105148,
+            "winning_clicks": 4799,
+            "attributed_orders": 4799,
+            "click_conversion_rate": 0.0456404306
+          }
+        ]
+      },
+      "filters": "24h last-click attribution, delivered orders, clean.ad_clicks enriched with restaurant cuisine.",
+      "caveat": "Conversion rate reflects observational repeat/purchase propensity and cuisine price point, not causal ad lift.",
+      "sql": "WITH clicks_by_cuisine AS (\n                SELECT cuisine, COUNT(*) AS total_clicks\n                FROM clean.ad_clicks GROUP BY cuisine\n            ),\n            matched AS (\n                SELECT o.order_id, k.click_id, k.cuisine,\n                    ROW_NUMBER() OVER (PARTITION BY o.order_id ORDER BY k.click_ts DESC, k.click_id DESC) AS rn\n                FROM clean.orders o\n                JOIN clean.ad_clicks k\n                  ON o.customer_id = k.customer_id AND o.restaurant_id = k.restaurant_id\n                 AND o.order_ts >= k.click_ts AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR\n                WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n            ),\n            conv_by_cuisine AS (\n                SELECT cuisine, COUNT(DISTINCT click_id) AS winning_clicks, COUNT(*) AS attributed_orders\n                FROM matched WHERE rn = 1 GROUP BY cuisine\n            )\n            SELECT\n                c.cuisine,\n                c.total_clicks,\n                COALESCE(v.winning_clicks, 0) AS winning_clicks,\n                COALESCE(v.attributed_orders, 0) AS attributed_orders,\n                CAST(COALESCE(v.winning_clicks, 0) AS DOUBLE) / NULLIF(c.total_clicks, 0) AS click_conversion_rate\n            FROM clicks_by_cuisine c\n            LEFT JOIN conv_by_cuisine v ON c.cuisine = v.cuisine\n            ORDER BY click_conversion_rate DESC"
+    },
+    {
+      "id": 9,
+      "question": "After launch, is the average order value different at restaurants that ran Boost?",
+      "metric_key": "average_order_value_comparison",
+      "answer": "Post-launch Boost AOV = INR 573.55 vs Non-Boost = INR 573.92 (raw diff = INR -0.37; pre-launch baseline diff = INR +18.64; naive DiD = INR -19.01)",
+      "value": -0.37,
+      "unit": "INR",
+      "details": {
+        "groups": [
+          {
+            "period": "post_wave_launch",
+            "ever_treated": false,
+            "delivered_orders": 224917,
+            "avg_order_value_inr": 573.92,
+            "sd_order_value_inr": 398.86
+          },
+          {
+            "period": "post_wave_launch",
+            "ever_treated": true,
+            "delivered_orders": 182889,
+            "avg_order_value_inr": 573.55,
+            "sd_order_value_inr": 399.91
+          },
+          {
+            "period": "pre_wave_launch",
+            "ever_treated": false,
+            "delivered_orders": 199148,
+            "avg_order_value_inr": 565.93,
+            "sd_order_value_inr": 393.45
+          },
+          {
+            "period": "pre_wave_launch",
+            "ever_treated": true,
+            "delivered_orders": 160021,
+            "avg_order_value_inr": 584.57,
+            "sd_order_value_inr": 405.73
+          }
+        ],
+        "pre_launch_diff_inr": 18.64,
+        "post_launch_diff_inr": -0.37,
+        "naive_did_aov_inr": -19.01
+      },
+      "filters": "clean.orders (is_delivered = TRUE), split by city wave launch date (2026-06-01 Wave 1, 2026-07-27 Wave 2).",
+      "caveat": "Most of the post-launch AOV difference already existed pre-launch (restaurant selection mix). Do not attribute raw AOV gap to Boost.",
+      "sql": "WITH tagged AS (\n                SELECT\n                    o.order_id,\n                    o.items_value_inr,\n                    o.order_date,\n                    r.wave_launch_date,\n                    (c.campaign_id IS NOT NULL) AS ever_treated\n                FROM clean.orders o\n                JOIN clean.restaurants r ON o.restaurant_id = r.restaurant_id\n                LEFT JOIN clean.campaigns c ON o.restaurant_id = c.restaurant_id\n                WHERE o.is_delivered\n            )\n            SELECT\n                CASE WHEN order_date < wave_launch_date THEN 'pre_wave_launch' ELSE 'post_wave_launch' END AS period,\n                ever_treated,\n                COUNT(*) AS delivered_orders,\n                ROUND(AVG(items_value_inr), 2) AS avg_order_value_inr,\n                ROUND(STDDEV(items_value_inr), 2) AS sd_order_value_inr\n            FROM tagged\n            GROUP BY 1, 2\n            ORDER BY 1, 2"
+    },
+    {
+      "id": 10,
+      "question": "Which week had the lowest GMV in Kolkata, and by how much did it fall?",
+      "metric_key": "kolkata_lowest_gmv_week",
+      "answer": "Dataset Week 21 (2026-W35, 2026-08-24T00:00:00.000 to 2026-08-30T00:00:00.000): INR 1,498,844.00 \u2014 fell INR 396,176.00 (-20.91%) vs Week 20",
+      "value": 1498844.0,
+      "unit": "INR",
+      "details": {
+        "lowest_week": {
+          "dataset_week": 21,
+          "iso_week": "2026-W35",
+          "week_start": "2026-08-24T00:00:00.000",
+          "week_end": "2026-08-30T00:00:00.000",
+          "total_attempts": 3485,
+          "delivered_orders": 2704,
+          "payment_failed_orders": 648,
+          "payment_fail_pct": 18.59,
+          "delivered_gmv_inr": 1498844.0,
+          "prev_week_gmv_inr": 1895020.0,
+          "wow_diff_inr": -396176.0,
+          "wow_pct_change": -20.91
+        },
+        "bottom_5_weeks": [
+          {
+            "dataset_week": 21,
+            "iso_week": "2026-W35",
+            "week_start": "2026-08-24T00:00:00.000",
+            "week_end": "2026-08-30T00:00:00.000",
+            "total_attempts": 3485,
+            "delivered_orders": 2704,
+            "payment_failed_orders": 648,
+            "payment_fail_pct": 18.59,
+            "delivered_gmv_inr": 1498844.0,
+            "prev_week_gmv_inr": 1895020.0,
+            "wow_diff_inr": -396176.0,
+            "wow_pct_change": -20.91
+          },
+          {
+            "dataset_week": 6,
+            "iso_week": "2026-W20",
+            "week_start": "2026-05-11T00:00:00.000",
+            "week_end": "2026-05-17T00:00:00.000",
+            "total_attempts": 3210,
+            "delivered_orders": 3033,
+            "payment_failed_orders": 52,
+            "payment_fail_pct": 1.62,
+            "delivered_gmv_inr": 1700202.0,
+            "prev_week_gmv_inr": 1722770.0,
+            "wow_diff_inr": -22568.0,
+            "wow_pct_change": -1.31
+          },
+          {
+            "dataset_week": 5,
+            "iso_week": "2026-W19",
+            "week_start": "2026-05-04T00:00:00.000",
+            "week_end": "2026-05-10T00:00:00.000",
+            "total_attempts": 3205,
+            "delivered_orders": 3031,
+            "payment_failed_orders": 50,
+            "payment_fail_pct": 1.56,
+            "delivered_gmv_inr": 1722770.0,
+            "prev_week_gmv_inr": 1725269.0,
+            "wow_diff_inr": -2499.0,
+            "wow_pct_change": -0.14
+          },
+          {
+            "dataset_week": 4,
+            "iso_week": "2026-W18",
+            "week_start": "2026-04-27T00:00:00.000",
+            "week_end": "2026-05-03T00:00:00.000",
+            "total_attempts": 3254,
+            "delivered_orders": 3057,
+            "payment_failed_orders": 48,
+            "payment_fail_pct": 1.48,
+            "delivered_gmv_inr": 1725269.0,
+            "prev_week_gmv_inr": 1764586.0,
+            "wow_diff_inr": -39317.0,
+            "wow_pct_change": -2.23
+          },
+          {
+            "dataset_week": 8,
+            "iso_week": "2026-W22",
+            "week_start": "2026-05-25T00:00:00.000",
+            "week_end": "2026-05-31T00:00:00.000",
+            "total_attempts": 3278,
+            "delivered_orders": 3097,
+            "payment_failed_orders": 42,
+            "payment_fail_pct": 1.28,
+            "delivered_gmv_inr": 1734993.0,
+            "prev_week_gmv_inr": 1766313.0,
+            "wow_diff_inr": -31320.0,
+            "wow_pct_change": -1.77
+          }
+        ]
+      },
+      "filters": "clean.orders WHERE city = 'Kolkata' (includes 100 standardized Calcutta rows) AND is_delivered = TRUE.",
+      "caveat": "Driven by the Kolkata-only Android 7.4.0 UPI payment failure outage (2026-08-24..2026-08-29; 64.47% UPI failure rate), NOT by Boost ads.",
+      "sql": "WITH wk AS (\n                SELECT\n                    dataset_week,\n                    iso_week,\n                    MIN(order_date) AS week_start,\n                    MAX(order_date) AS week_end,\n                    COUNT(*) AS total_attempts,\n                    COUNT(*) FILTER (WHERE is_delivered) AS delivered_orders,\n                    COUNT(*) FILTER (WHERE is_payment_failed) AS payment_failed_orders,\n                    ROUND(100.0 * COUNT(*) FILTER (WHERE is_payment_failed) / COUNT(*), 2) AS payment_fail_pct,\n                    ROUND(SUM(items_value_inr) FILTER (WHERE is_delivered), 2) AS delivered_gmv_inr\n                FROM clean.orders\n                WHERE city = 'Kolkata'\n                GROUP BY dataset_week, iso_week\n            ),\n            with_prev AS (\n                SELECT *,\n                    LAG(delivered_gmv_inr) OVER (ORDER BY dataset_week) AS prev_week_gmv_inr,\n                    ROUND(delivered_gmv_inr - LAG(delivered_gmv_inr) OVER (ORDER BY dataset_week), 2) AS wow_diff_inr,\n                    ROUND(100.0 * (delivered_gmv_inr - LAG(delivered_gmv_inr) OVER (ORDER BY dataset_week)) /\n                        NULLIF(LAG(delivered_gmv_inr) OVER (ORDER BY dataset_week), 0), 2) AS wow_pct_change\n                FROM wk\n            )\n            SELECT * FROM with_prev ORDER BY delivered_gmv_inr ASC LIMIT 5"
+    },
+    {
+      "id": 11,
+      "question": "What share of orders were cancelled, and what share failed at payment?",
+      "metric_key": "cancellation_and_payment_failure_rates",
+      "answer": "Cancelled: 3.9486% (32,060); Payment failed: 1.5888% (12,900) [1.5152% excl. Kolkata v7.4.0]",
+      "value": {
+        "cancellation_rate": 0.039486,
+        "payment_failure_rate": 0.015888
+      },
+      "unit": "ratio",
+      "details": {
+        "total_unique_attempts": 811935,
+        "delivered": 766975,
+        "cancelled": 32060,
+        "payment_failed": 12900,
+        "cancellation_rate": 0.0394859194,
+        "payment_failure_rate": 0.0158879713,
+        "payment_failure_rate_excl_kolkata_v740": 0.0151524685
+      },
+      "filters": "All 811,935 deduplicated order attempts in clean.orders.",
+      "caveat": "Payment failure rate includes 618 failures during Kolkata Android 7.4.0 UPI outage.",
+      "sql": "SELECT\n                COUNT(*) AS total_unique_attempts,\n                COUNT(*) FILTER (WHERE is_delivered) AS delivered,\n                COUNT(*) FILTER (WHERE is_cancelled) AS cancelled,\n                COUNT(*) FILTER (WHERE is_payment_failed) AS payment_failed,\n                CAST(COUNT(*) FILTER (WHERE is_cancelled) AS DOUBLE) / COUNT(*) AS cancellation_rate,\n                CAST(COUNT(*) FILTER (WHERE is_payment_failed) AS DOUBLE) / COUNT(*) AS payment_failure_rate,\n                CAST(COUNT(*) FILTER (WHERE is_payment_failed AND NOT is_kolkata_v740_incident) AS DOUBLE) /\n                    NULLIF(COUNT(*) FILTER (WHERE NOT is_kolkata_v740_incident), 0) AS payment_failure_rate_excl_kolkata_v740\n            FROM clean.orders"
+    },
+    {
+      "id": 12,
+      "question": "Which restaurant spent the most on Boost, and how much?",
+      "metric_key": "top_spending_restaurant",
+      "answer": "RCHE093 \u2014 Che Street Food Kitchen 93 (Chennai, Street Food): INR 40,783.67",
+      "value": 40783.67,
+      "unit": "INR",
+      "details": {
+        "top_restaurant": {
+          "restaurant_id": "RCHE093",
+          "name": "Che Street Food Kitchen 93",
+          "city": "Chennai",
+          "cuisine": "Street Food",
+          "rating": 4.9,
+          "clicks": 3345,
+          "total_spend_inr": 40783.67
+        },
+        "top_5": [
+          {
+            "restaurant_id": "RCHE093",
+            "name": "Che Street Food Kitchen 93",
+            "city": "Chennai",
+            "cuisine": "Street Food",
+            "rating": 4.9,
+            "clicks": 3345,
+            "total_spend_inr": 40783.67
+          },
+          {
+            "restaurant_id": "RBEN091",
+            "name": "Ben South Indian Kitchen 91",
+            "city": "Bengaluru",
+            "cuisine": "South Indian",
+            "rating": 4.1,
+            "clicks": 3405,
+            "total_spend_inr": 39767.56
+          },
+          {
+            "restaurant_id": "RCHE101",
+            "name": "Che North Indian Kitchen 101",
+            "city": "Chennai",
+            "cuisine": "North Indian",
+            "rating": 4.1,
+            "clicks": 3095,
+            "total_spend_inr": 39553.13
+          },
+          {
+            "restaurant_id": "RBEN092",
+            "name": "Ben Pizza Kitchen 92",
+            "city": "Bengaluru",
+            "cuisine": "Pizza",
+            "rating": 4.3,
+            "clicks": 3059,
+            "total_spend_inr": 39118.87
+          },
+          {
+            "restaurant_id": "RHYD079",
+            "name": "Hyd Pizza Kitchen 79",
+            "city": "Hyderabad",
+            "cuisine": "Pizza",
+            "rating": 4.0,
+            "clicks": 3342,
+            "total_spend_inr": 39071.56
+          }
+        ]
+      },
+      "filters": "SUM(cost_inr) grouped by restaurant_id across clean.ad_clicks.",
+      "caveat": "Reflects full 6-month recorded click spend including any pre-start clicks.",
+      "sql": "SELECT\n                k.restaurant_id,\n                r.name,\n                r.city,\n                r.cuisine,\n                r.rating,\n                COUNT(*) AS clicks,\n                ROUND(SUM(k.cost_inr), 2) AS total_spend_inr\n            FROM clean.ad_clicks k\n            JOIN clean.restaurants r ON k.restaurant_id = r.restaurant_id\n            GROUP BY 1, 2, 3, 4, 5\n            ORDER BY total_spend_inr DESC\n            LIMIT 5"
+    },
+    {
+      "id": 13,
+      "question": "What share of all ad spend comes from the top 10% of advertisers?",
+      "metric_key": "top_10pct_spend_share",
+      "answer": "19.26% (top 42 of 411; 18.83% using floor=41)",
+      "value": 0.192562,
+      "unit": "ratio",
+      "details": {
+        "total_advertisers": 411,
+        "top_10pct_count_ceil": 42,
+        "top_10pct_count_floor": 41,
+        "top_10pct_spend_ceil_inr": 1497052.76,
+        "total_spend_inr": 7774394.02,
+        "share_ceil_42": 0.192561987,
+        "share_floor_41": 0.1883427951
+      },
+      "filters": "Ranked by total Boost ad spend across 411 distinct advertising restaurants.",
+      "caveat": "Because 10% of 411 = 41.1, both CEIL (42) and FLOOR (41) shares are reported for transparency.",
+      "sql": "WITH rest_spend AS (\n                SELECT restaurant_id, SUM(cost_inr) AS spend_inr\n                FROM clean.ad_clicks\n                GROUP BY restaurant_id\n            ),\n            ranked AS (\n                SELECT\n                    restaurant_id,\n                    spend_inr,\n                    ROW_NUMBER() OVER (ORDER BY spend_inr DESC, restaurant_id ASC) AS rn,\n                    COUNT(*) OVER () AS n_advertisers,\n                    SUM(spend_inr) OVER () AS total_spend\n                FROM rest_spend\n            )\n            SELECT\n                MAX(n_advertisers) AS total_advertisers,\n                CAST(CEIL(MAX(n_advertisers) * 0.10) AS INTEGER) AS top_10pct_count_ceil,\n                CAST(FLOOR(MAX(n_advertisers) * 0.10) AS INTEGER) AS top_10pct_count_floor,\n                ROUND(SUM(spend_inr) FILTER (WHERE rn <= CEIL(n_advertisers * 0.10)), 2) AS top_10pct_spend_ceil_inr,\n                ROUND(MAX(total_spend), 2) AS total_spend_inr,\n                SUM(spend_inr) FILTER (WHERE rn <= CEIL(n_advertisers * 0.10)) / MAX(total_spend) AS share_ceil_42,\n                SUM(spend_inr) FILTER (WHERE rn <= FLOOR(n_advertisers * 0.10)) / MAX(total_spend) AS share_floor_41\n            FROM ranked"
+    },
+    {
+      "id": 14,
+      "question": "How did all-India GMV change in week 21 compared with week 20?",
+      "metric_key": "all_india_week21_vs_week20_gmv",
+      "answer": "INR +114,736.00 (+0.67%) all-India delivered GMV [INR 17,249,386.00 \u2192 INR 17,364,122.00]; excl. Kolkata: INR +510,912.00 (+3.33%)",
+      "value": 114736.0,
+      "unit": "INR",
+      "details": {
+        "week_20": {
+          "dataset_week": 20,
+          "iso_week": "2026-W34",
+          "week_start": "2026-08-17T00:00:00.000",
+          "week_end": "2026-08-23T00:00:00.000",
+          "total_attempts": 31765,
+          "delivered_orders": 30018,
+          "payment_failed_orders": 475,
+          "delivered_gmv_inr": 17249386.0,
+          "delivered_gmv_excl_kolkata_inr": 15354366.0
+        },
+        "week_21": {
+          "dataset_week": 21,
+          "iso_week": "2026-W35",
+          "week_start": "2026-08-24T00:00:00.000",
+          "week_end": "2026-08-30T00:00:00.000",
+          "total_attempts": 32578,
+          "delivered_orders": 30168,
+          "payment_failed_orders": 1126,
+          "delivered_gmv_inr": 17364122.0,
+          "delivered_gmv_excl_kolkata_inr": 15865278.0
+        },
+        "diff_inr": 114736.0,
+        "pct_change": 0.6652,
+        "diff_excl_kolkata_inr": 510912.0,
+        "pct_change_excl_kolkata": 3.3275,
+        "week_numbering_note": "Dataset weeks 20 (2026-W34: Aug 17-23) and 21 (2026-W35: Aug 24-30)."
+      },
+      "filters": "clean.orders (is_delivered = TRUE) for dataset_week 20 and 21.",
+      "caveat": "All-India drop is heavily masked/driven by the Kolkata Android 7.4.0 UPI outage in week 21 (INR -396,176 in Kolkata alone) while the rest of India actually grew slightly.",
+      "sql": "WITH wk AS (\n                SELECT\n                    dataset_week,\n                    iso_week,\n                    MIN(order_date) AS week_start,\n                    MAX(order_date) AS week_end,\n                    COUNT(*) AS total_attempts,\n                    COUNT(*) FILTER (WHERE is_delivered) AS delivered_orders,\n                    COUNT(*) FILTER (WHERE is_payment_failed) AS payment_failed_orders,\n                    ROUND(SUM(items_value_inr) FILTER (WHERE is_delivered), 2) AS delivered_gmv_inr,\n                    ROUND(SUM(items_value_inr) FILTER (WHERE is_delivered AND city != 'Kolkata'), 2) AS delivered_gmv_excl_kolkata_inr\n                FROM clean.orders\n                WHERE dataset_week IN (20, 21)\n                GROUP BY dataset_week, iso_week\n                ORDER BY dataset_week\n            )\n            SELECT * FROM wk"
+    },
+    {
+      "id": 15,
+      "question": "How many distinct customers clicked an ad and then ordered from that restaurant?",
+      "metric_key": "distinct_converting_customers",
+      "answer": "34,483 customers (24h window, delivered); 43,177 (any time after click, delivered)",
+      "value": 34483,
+      "unit": "customers",
+      "details": {
+        "distinct_customers_24h_delivered": 34483,
+        "distinct_customers_7d_delivered": 39927,
+        "distinct_customers_any_time_after_delivered": 43177,
+        "distinct_customers_any_time_all_statuses": 45149
+      },
+      "filters": "Distinct non-NULL customer_id matching same restaurant_id with order_ts >= click_ts.",
+      "caveat": "Headline uses 24h delivered window consistent with semantic layer; wider windows increase overlap with organic repeat orders.",
+      "sql": "SELECT\n                (\n                    SELECT COUNT(DISTINCT o.customer_id)\n                    FROM clean.orders o\n                    JOIN clean.ad_clicks k\n                      ON o.customer_id = k.customer_id\n                     AND o.restaurant_id = k.restaurant_id\n                     AND o.order_ts >= k.click_ts\n                     AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR\n                    WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n                ) AS distinct_customers_24h_delivered,\n                (\n                    SELECT COUNT(DISTINCT o.customer_id)\n                    FROM clean.orders o\n                    JOIN clean.ad_clicks k\n                      ON o.customer_id = k.customer_id\n                     AND o.restaurant_id = k.restaurant_id\n                     AND o.order_ts >= k.click_ts\n                     AND o.order_ts <= k.click_ts + INTERVAL 7 DAY\n                    WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n                ) AS distinct_customers_7d_delivered,\n                (\n                    SELECT COUNT(DISTINCT o.customer_id)\n                    FROM clean.orders o\n                    JOIN clean.ad_clicks k\n                      ON o.customer_id = k.customer_id\n                     AND o.restaurant_id = k.restaurant_id\n                     AND o.order_ts >= k.click_ts\n                    WHERE o.is_delivered AND o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n                ) AS distinct_customers_any_time_after_delivered,\n                (\n                    SELECT COUNT(DISTINCT o.customer_id)\n                    FROM clean.orders o\n                    JOIN clean.ad_clicks k\n                      ON o.customer_id = k.customer_id\n                     AND o.restaurant_id = k.restaurant_id\n                     AND o.order_ts >= k.click_ts\n                    WHERE o.customer_id IS NOT NULL AND k.customer_id IS NOT NULL\n                ) AS distinct_customers_any_time_all_statuses"
+    }
+  ]
+}

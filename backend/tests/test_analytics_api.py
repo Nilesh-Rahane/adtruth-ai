@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.core.config import Settings
+from app.main import app, create_app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REAL_DB = BACKEND_DIR / "data" / "processed" / "adtruth.duckdb"
@@ -113,3 +114,59 @@ def test_anomalies_endpoint() -> None:
     assert "kolkata_week21_app_version_anomaly" in data["audit_findings"]
     assert "kolkata_causal_sensitivity" in data
     assert "caveats" in data
+
+
+def test_production_endpoints_succeed_without_raw_csvs_using_prebuilt_db_and_profiles(
+    tmp_path: Path,
+) -> None:
+    empty_raw_dir = tmp_path / "no_raw_csvs"
+    empty_raw_dir.mkdir(parents=True, exist_ok=True)
+
+    prod_settings = Settings(
+        environment="production",
+        auto_init_db=False,
+        raw_data_dir=empty_raw_dir,
+        duckdb_path=REAL_DB,
+        profiles_dir=BACKEND_DIR / "data" / "profiles",
+        llm_api_key="",
+    )
+    prod_app = create_app(prod_settings)
+    with TestClient(prod_app) as client:
+        r_health = client.get("/api/v1/health")
+        assert r_health.status_code == 200
+        assert r_health.json()["status"] == "ok"
+
+        r_q = client.get("/api/v1/analytics/questions")
+        assert r_q.status_code == 200
+        assert r_q.json()["question_count"] == 15
+
+        r_inc = client.get("/api/v1/analytics/incrementality")
+        assert r_inc.status_code == 200
+        assert "headline_incrementality" in r_inc.json()
+
+        r_anom = client.get("/api/v1/analytics/anomalies")
+        assert r_anom.status_code == 200
+        assert r_anom.json()["audit_findings"] is not None
+        assert r_anom.json()["validation_summary"]["all_passed"] is True
+        assert r_anom.json()["kolkata_causal_sensitivity"] is not None
+
+        r_rep = client.get("/api/v1/analytics/reports")
+        assert r_rep.status_code == 200
+        assert r_rep.json()["report_count"] >= 7
+
+
+def test_anomalies_raises_503_when_artifacts_missing(tmp_path: Path) -> None:
+    missing_profiles = tmp_path / "empty_profiles"
+    missing_profiles.mkdir(parents=True, exist_ok=True)
+    prod_settings = Settings(
+        environment="production",
+        auto_init_db=False,
+        raw_data_dir=tmp_path / "no_raw",
+        duckdb_path=REAL_DB,
+        profiles_dir=missing_profiles,
+        llm_api_key="",
+    )
+    prod_app = create_app(prod_settings)
+    with TestClient(prod_app) as client:
+        r_anom = client.get("/api/v1/analytics/anomalies")
+        assert r_anom.status_code == 503

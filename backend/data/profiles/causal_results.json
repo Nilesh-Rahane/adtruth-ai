@@ -1,0 +1,2549 @@
+{
+  "generated_at_utc": "2026-12-21T13:16:12.463077+00:00",
+  "methodology": {
+    "primary_estimator": "Callaway & Sant'Anna (2021) group-time ATT(g,t), within-city stratified never-treated controls",
+    "base_period": "universal (g - 1, event_time = -1 normalized to 0)",
+    "inference": "Bayesian restaurant-level cluster bootstrap (400 draws, seed=42)",
+    "treatment_definition_primary": "Active Boost campaign weeks (week overlaps [start_date, end_date]; excludes post-end weeks of 77 early-ending campaigns)",
+    "control_group_primary": "Never-treated restaurants (n=669) stratified within the exact same city",
+    "parallel_trends_pass_orders": true,
+    "parallel_trends_pass_gmv": true,
+    "identification_status": "defensible_with_selection_caveats"
+  },
+  "headline_incrementality": {
+    "att_orders_per_restaurant_week": {
+      "estimate": 2.9522,
+      "se": 0.3303,
+      "ci_95_low": 2.3325,
+      "ci_95_high": 3.6043,
+      "z_stat": 8.938,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "att_gmv_per_restaurant_week_inr": {
+      "estimate": 1695.2643,
+      "se": 229.868,
+      "ci_95_low": 1284.9076,
+      "ci_95_high": 2166.5981,
+      "z_stat": 7.375,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "incremental_orders": {
+      "estimate": 13500.536,
+      "se": 1510.4904,
+      "ci_95_low": 10666.6329,
+      "ci_95_high": 16482.2632,
+      "z_stat": 8.938,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "incremental_gmv_inr": {
+      "estimate": 7752443.7893,
+      "se": 1051186.1778,
+      "ci_95_low": 5875882.594,
+      "ci_95_high": 9907853.242,
+      "z_stat": 7.375,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "total_ad_spend_eval_cells_inr": 7773625.43,
+    "total_ad_spend_all_dataset_inr": 7774394.02,
+    "incremental_roas": {
+      "estimate": 0.9973,
+      "se": 0.1352,
+      "ci_95_low": 0.7559,
+      "ci_95_high": 1.2745,
+      "z_stat": 7.375,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cost_per_incremental_order_inr": 575.8,
+    "observational_click_attributed_roas_24h": 3.1243,
+    "roas_overstatement_ratio": 3.13,
+    "roas_gap_x": 2.127
+  },
+  "selection_diagnostics": {
+    "pre_period_weeks": "1-8 (2026-04-06 to 2026-05-31, prior to Wave 1 launch)",
+    "n_treated": 411,
+    "n_control": 669,
+    "table": [
+      {
+        "feature": "rating",
+        "treated_mean": 4.197,
+        "control_mean": 3.864,
+        "diff": 0.333,
+        "smd": 1.083,
+        "welch_t": 17.269,
+        "p_value": 0.0
+      },
+      {
+        "feature": "avg_item_price",
+        "treated_mean": 327.606,
+        "control_mean": 322.312,
+        "diff": 5.293,
+        "smd": 0.053,
+        "welch_t": 0.848,
+        "p_value": 0.396689
+      },
+      {
+        "feature": "pre_orders_per_week",
+        "treated_mean": 30.235,
+        "control_mean": 24.379,
+        "diff": 5.856,
+        "smd": 0.34,
+        "welch_t": 5.263,
+        "p_value": 0.0
+      },
+      {
+        "feature": "pre_gmv_per_week",
+        "treated_mean": 17508.099,
+        "control_mean": 13896.732,
+        "diff": 3611.367,
+        "smd": 0.306,
+        "welch_t": 4.703,
+        "p_value": 3e-06
+      },
+      {
+        "feature": "pre_aov",
+        "treated_mean": 579.599,
+        "control_mean": 572.24,
+        "diff": 7.36,
+        "smd": 0.041,
+        "welch_t": 0.66,
+        "p_value": 0.509686
+      },
+      {
+        "feature": "pre_order_slope",
+        "treated_mean": 0.072,
+        "control_mean": 0.009,
+        "diff": 0.063,
+        "smd": 0.077,
+        "welch_t": 1.199,
+        "p_value": 0.230805
+      }
+    ],
+    "interpretation": "Strong positive self-selection: Boost adopters are substantially larger and higher-rated prior to launch (|SMD| > 0.25 on rating, pre-orders, and pre-GMV). Naive post-launch comparisons are therefore severely biased upward."
+  },
+  "propensity_diagnostics": {
+    "propensity_auc": 0.7815,
+    "treated_ps_range": [
+      0.0456,
+      0.9543
+    ],
+    "control_ps_range": [
+      0.02,
+      0.9164
+    ],
+    "ipw_control_effective_sample_size": 240.9,
+    "ipw_weighted_smds": {
+      "rating": 0.073,
+      "pre_orders_per_week": 0.064,
+      "pre_gmv_per_week": 0.039
+    },
+    "psm_matched_unique_restaurants": 635,
+    "psm_matched_controls": 224
+  },
+  "primary_orders": {
+    "outcome": "delivered_orders",
+    "mode": "within_city",
+    "active_only": true,
+    "full_active_only": false,
+    "n_treated_restaurant_weeks": 4573,
+    "total_spend_in_eval_cells_inr": 7773625.43,
+    "overall_att": {
+      "estimate": 2.9522,
+      "se": 0.3303,
+      "ci_95_low": 2.3325,
+      "ci_95_high": 3.6043,
+      "z_stat": 8.938,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "incremental_total": {
+      "estimate": 13500.536,
+      "se": 1510.4904,
+      "ci_95_low": 10666.6329,
+      "ci_95_high": 16482.2632,
+      "z_stat": 8.938,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "pre_trend_test": {
+      "tested_event_times": [
+        -18,
+        -17,
+        -16,
+        -15,
+        -14,
+        -13,
+        -12,
+        -11,
+        -10,
+        -9,
+        -8,
+        -7,
+        -6,
+        -5,
+        -4,
+        -3,
+        -2
+      ],
+      "wald_chi2": 21.8246,
+      "df": 17,
+      "p_value": 0.191559,
+      "parallel_trends_pass": true
+    },
+    "event_study": [
+      {
+        "event_time": -18,
+        "n_treated_obs": 71,
+        "estimate": -1.4571,
+        "se": 1.0104,
+        "ci_95_low": -3.4113,
+        "ci_95_high": 0.4378,
+        "z_stat": -1.442,
+        "p_value": 0.14926,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -17,
+        "n_treated_obs": 149,
+        "estimate": -1.3203,
+        "se": 0.7104,
+        "ci_95_low": -2.6587,
+        "ci_95_high": 0.0879,
+        "z_stat": -1.859,
+        "p_value": 0.063083,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -16,
+        "n_treated_obs": 238,
+        "estimate": -1.196,
+        "se": 0.6105,
+        "ci_95_low": -2.4666,
+        "ci_95_high": -0.1774,
+        "z_stat": -1.959,
+        "p_value": 0.050095,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -15,
+        "n_treated_obs": 238,
+        "estimate": -1.4052,
+        "se": 0.5757,
+        "ci_95_low": -2.5215,
+        "ci_95_high": -0.3357,
+        "z_stat": -2.441,
+        "p_value": 0.014654,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": -14,
+        "n_treated_obs": 238,
+        "estimate": -0.6529,
+        "se": 0.5976,
+        "ci_95_low": -1.947,
+        "ci_95_high": 0.51,
+        "z_stat": -1.092,
+        "p_value": 0.274614,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -13,
+        "n_treated_obs": 238,
+        "estimate": -0.8493,
+        "se": 0.5582,
+        "ci_95_low": -2.039,
+        "ci_95_high": 0.1265,
+        "z_stat": -1.522,
+        "p_value": 0.12813,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -12,
+        "n_treated_obs": 238,
+        "estimate": -0.7673,
+        "se": 0.6285,
+        "ci_95_low": -2.0842,
+        "ci_95_high": 0.3916,
+        "z_stat": -1.221,
+        "p_value": 0.222121,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -11,
+        "n_treated_obs": 238,
+        "estimate": -1.2033,
+        "se": 0.5774,
+        "ci_95_low": -2.2699,
+        "ci_95_high": -0.0654,
+        "z_stat": -2.084,
+        "p_value": 0.037148,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": -10,
+        "n_treated_obs": 304,
+        "estimate": -0.7629,
+        "se": 0.4853,
+        "ci_95_low": -1.8158,
+        "ci_95_high": 0.2258,
+        "z_stat": -1.572,
+        "p_value": 0.115951,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -9,
+        "n_treated_obs": 357,
+        "estimate": -0.3728,
+        "se": 0.4624,
+        "ci_95_low": -1.3494,
+        "ci_95_high": 0.5054,
+        "z_stat": -0.806,
+        "p_value": 0.420037,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -8,
+        "n_treated_obs": 411,
+        "estimate": -0.0295,
+        "se": 0.4402,
+        "ci_95_low": -0.8786,
+        "ci_95_high": 0.7304,
+        "z_stat": -0.067,
+        "p_value": 0.946534,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -7,
+        "n_treated_obs": 411,
+        "estimate": -0.2249,
+        "se": 0.4647,
+        "ci_95_low": -1.1493,
+        "ci_95_high": 0.6813,
+        "z_stat": -0.484,
+        "p_value": 0.628328,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -6,
+        "n_treated_obs": 411,
+        "estimate": 0.1257,
+        "se": 0.4411,
+        "ci_95_low": -0.6911,
+        "ci_95_high": 0.9902,
+        "z_stat": 0.285,
+        "p_value": 0.775612,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -5,
+        "n_treated_obs": 411,
+        "estimate": -0.4818,
+        "se": 0.3885,
+        "ci_95_low": -1.2348,
+        "ci_95_high": 0.26,
+        "z_stat": -1.24,
+        "p_value": 0.214921,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -4,
+        "n_treated_obs": 411,
+        "estimate": 0.1831,
+        "se": 0.3965,
+        "ci_95_low": -0.586,
+        "ci_95_high": 0.8894,
+        "z_stat": 0.462,
+        "p_value": 0.644245,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -3,
+        "n_treated_obs": 411,
+        "estimate": -0.0954,
+        "se": 0.3832,
+        "ci_95_low": -0.8809,
+        "ci_95_high": 0.6919,
+        "z_stat": -0.249,
+        "p_value": 0.80332,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -2,
+        "n_treated_obs": 411,
+        "estimate": 0.3361,
+        "se": 0.393,
+        "ci_95_low": -0.4837,
+        "ci_95_high": 1.0809,
+        "z_stat": 0.855,
+        "p_value": 0.392516,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -1,
+        "n_treated_obs": 0,
+        "estimate": 0.0,
+        "se": 0.0,
+        "ci_95_low": 0.0,
+        "ci_95_high": 0.0,
+        "z_stat": 0.0,
+        "p_value": 1.0,
+        "significant_at_5pct": false,
+        "is_reference": true
+      },
+      {
+        "event_time": 0,
+        "n_treated_obs": 411,
+        "estimate": 1.4153,
+        "se": 0.4272,
+        "ci_95_low": 0.5785,
+        "ci_95_high": 2.2354,
+        "z_stat": 3.313,
+        "p_value": 0.000924,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 1,
+        "n_treated_obs": 411,
+        "estimate": 2.3191,
+        "se": 0.4288,
+        "ci_95_low": 1.5716,
+        "ci_95_high": 3.1765,
+        "z_stat": 5.408,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 2,
+        "n_treated_obs": 411,
+        "estimate": 2.7352,
+        "se": 0.4308,
+        "ci_95_low": 1.8995,
+        "ci_95_high": 3.5671,
+        "z_stat": 6.348,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 3,
+        "n_treated_obs": 411,
+        "estimate": 2.6133,
+        "se": 0.3855,
+        "ci_95_low": 1.9028,
+        "ci_95_high": 3.379,
+        "z_stat": 6.779,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 4,
+        "n_treated_obs": 400,
+        "estimate": 3.1079,
+        "se": 0.4199,
+        "ci_95_low": 2.3392,
+        "ci_95_high": 3.9347,
+        "z_stat": 7.401,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 5,
+        "n_treated_obs": 386,
+        "estimate": 2.5983,
+        "se": 0.4051,
+        "ci_95_low": 1.8417,
+        "ci_95_high": 3.4997,
+        "z_stat": 6.415,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 6,
+        "n_treated_obs": 375,
+        "estimate": 3.6398,
+        "se": 0.4587,
+        "ci_95_low": 2.8086,
+        "ci_95_high": 4.541,
+        "z_stat": 7.935,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 7,
+        "n_treated_obs": 361,
+        "estimate": 2.9777,
+        "se": 0.4546,
+        "ci_95_low": 2.1437,
+        "ci_95_high": 3.8549,
+        "z_stat": 6.55,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 8,
+        "n_treated_obs": 289,
+        "estimate": 3.2822,
+        "se": 0.5182,
+        "ci_95_low": 2.2258,
+        "ci_95_high": 4.4073,
+        "z_stat": 6.334,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 9,
+        "n_treated_obs": 215,
+        "estimate": 3.8044,
+        "se": 0.5243,
+        "ci_95_low": 2.7046,
+        "ci_95_high": 4.8749,
+        "z_stat": 7.256,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 10,
+        "n_treated_obs": 133,
+        "estimate": 3.496,
+        "se": 0.6201,
+        "ci_95_low": 2.2737,
+        "ci_95_high": 4.5385,
+        "z_stat": 5.638,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 11,
+        "n_treated_obs": 131,
+        "estimate": 2.3837,
+        "se": 0.6791,
+        "ci_95_low": 1.0737,
+        "ci_95_high": 3.5666,
+        "z_stat": 3.51,
+        "p_value": 0.000448,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 12,
+        "n_treated_obs": 131,
+        "estimate": 3.515,
+        "se": 0.677,
+        "ci_95_low": 2.1358,
+        "ci_95_high": 4.8254,
+        "z_stat": 5.192,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 13,
+        "n_treated_obs": 131,
+        "estimate": 4.2251,
+        "se": 0.7322,
+        "ci_95_low": 2.7206,
+        "ci_95_high": 5.5046,
+        "z_stat": 5.77,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 14,
+        "n_treated_obs": 131,
+        "estimate": 3.8739,
+        "se": 0.7101,
+        "ci_95_low": 2.4727,
+        "ci_95_high": 5.1487,
+        "z_stat": 5.456,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 15,
+        "n_treated_obs": 131,
+        "estimate": 4.6176,
+        "se": 0.6492,
+        "ci_95_low": 3.2713,
+        "ci_95_high": 5.771,
+        "z_stat": 7.113,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 16,
+        "n_treated_obs": 78,
+        "estimate": 4.0827,
+        "se": 0.9283,
+        "ci_95_low": 2.1992,
+        "ci_95_high": 5.7791,
+        "z_stat": 4.398,
+        "p_value": 1.1e-05,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 17,
+        "n_treated_obs": 37,
+        "estimate": 2.5129,
+        "se": 1.6697,
+        "ci_95_low": -0.804,
+        "ci_95_high": 5.6563,
+        "z_stat": 1.505,
+        "p_value": 0.132315,
+        "significant_at_5pct": false,
+        "is_reference": false
+      }
+    ],
+    "by_cohort": [
+      {
+        "cohort_week": 9,
+        "n_treated_obs": 797,
+        "estimate": 2.6806,
+        "se": 0.8197,
+        "ci_95_low": 1.0377,
+        "ci_95_high": 4.1685,
+        "z_stat": 3.27,
+        "p_value": 0.001074,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 10,
+        "n_treated_obs": 778,
+        "estimate": 3.4563,
+        "se": 0.803,
+        "ci_95_low": 1.9302,
+        "ci_95_high": 4.8617,
+        "z_stat": 4.304,
+        "p_value": 1.7e-05,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 11,
+        "n_treated_obs": 936,
+        "estimate": 2.7168,
+        "se": 0.7229,
+        "ci_95_low": 1.2194,
+        "ci_95_high": 4.0482,
+        "z_stat": 3.758,
+        "p_value": 0.000171,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 17,
+        "n_treated_obs": 837,
+        "estimate": 3.0579,
+        "se": 0.8008,
+        "ci_95_low": 1.3984,
+        "ci_95_high": 4.5432,
+        "z_stat": 3.819,
+        "p_value": 0.000134,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 18,
+        "n_treated_obs": 681,
+        "estimate": 2.2311,
+        "se": 0.7011,
+        "ci_95_low": 0.9101,
+        "ci_95_high": 3.5768,
+        "z_stat": 3.183,
+        "p_value": 0.00146,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 19,
+        "n_treated_obs": 544,
+        "estimate": 3.7745,
+        "se": 0.7256,
+        "ci_95_low": 2.2817,
+        "ci_95_high": 5.2924,
+        "z_stat": 5.202,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      }
+    ],
+    "by_city": [
+      {
+        "city": "Ahmedabad",
+        "n_treated_obs": 420,
+        "spend_inr": 710517.56,
+        "att": {
+          "estimate": 3.7483,
+          "se": 0.9141,
+          "ci_95_low": 1.7731,
+          "ci_95_high": 5.4928,
+          "z_stat": 4.101,
+          "p_value": 4.1e-05,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1574.2958,
+          "se": 383.9097,
+          "ci_95_low": 744.6861,
+          "ci_95_high": 2306.986,
+          "z_stat": 4.101,
+          "p_value": 4.1e-05,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Bengaluru",
+        "n_treated_obs": 634,
+        "spend_inr": 1099238.94,
+        "att": {
+          "estimate": 3.2514,
+          "se": 0.7194,
+          "ci_95_low": 1.8691,
+          "ci_95_high": 4.6063,
+          "z_stat": 4.52,
+          "p_value": 6e-06,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 2061.3974,
+          "se": 456.09,
+          "ci_95_low": 1185.0042,
+          "ci_95_high": 2920.4019,
+          "z_stat": 4.52,
+          "p_value": 6e-06,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Chennai",
+        "n_treated_obs": 669,
+        "spend_inr": 1167107.49,
+        "att": {
+          "estimate": 1.9108,
+          "se": 1.0237,
+          "ci_95_low": 0.1098,
+          "ci_95_high": 3.8414,
+          "z_stat": 1.867,
+          "p_value": 0.061967,
+          "significant_at_5pct": false
+        },
+        "incremental_total": {
+          "estimate": 1278.3378,
+          "se": 684.874,
+          "ci_95_low": 73.4888,
+          "ci_95_high": 2569.8863,
+          "z_stat": 1.867,
+          "p_value": 0.061967,
+          "significant_at_5pct": false
+        }
+      },
+      {
+        "city": "Delhi",
+        "n_treated_obs": 378,
+        "spend_inr": 665631.32,
+        "att": {
+          "estimate": 3.1289,
+          "se": 1.2118,
+          "ci_95_low": 0.6893,
+          "ci_95_high": 5.6845,
+          "z_stat": 2.582,
+          "p_value": 0.009823,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1182.7237,
+          "se": 458.067,
+          "ci_95_low": 260.562,
+          "ci_95_high": 2148.7235,
+          "z_stat": 2.582,
+          "p_value": 0.009823,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Hyderabad",
+        "n_treated_obs": 623,
+        "spend_inr": 1038108.92,
+        "att": {
+          "estimate": 3.1414,
+          "se": 0.9819,
+          "ci_95_low": 1.0173,
+          "ci_95_high": 4.8379,
+          "z_stat": 3.199,
+          "p_value": 0.001378,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1957.0921,
+          "se": 611.74,
+          "ci_95_low": 633.7967,
+          "ci_95_high": 3014.0221,
+          "z_stat": 3.199,
+          "p_value": 0.001378,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Jaipur",
+        "n_treated_obs": 466,
+        "spend_inr": 771364.1,
+        "att": {
+          "estimate": 2.3319,
+          "se": 1.0099,
+          "ci_95_low": 0.0785,
+          "ci_95_high": 4.2621,
+          "z_stat": 2.309,
+          "p_value": 0.020941,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1086.6866,
+          "se": 470.6229,
+          "ci_95_low": 36.5981,
+          "ci_95_high": 1986.1343,
+          "z_stat": 2.309,
+          "p_value": 0.020941,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Kolkata",
+        "n_treated_obs": 366,
+        "spend_inr": 614950.05,
+        "att": {
+          "estimate": 2.3086,
+          "se": 0.8154,
+          "ci_95_low": 0.684,
+          "ci_95_high": 3.7885,
+          "z_stat": 2.831,
+          "p_value": 0.004637,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 844.961,
+          "se": 298.4456,
+          "ci_95_low": 250.3601,
+          "ci_95_high": 1386.5822,
+          "z_stat": 2.831,
+          "p_value": 0.004637,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Mumbai",
+        "n_treated_obs": 432,
+        "spend_inr": 732814.54,
+        "att": {
+          "estimate": 3.3415,
+          "se": 0.7805,
+          "ci_95_low": 1.7101,
+          "ci_95_high": 4.8672,
+          "z_stat": 4.281,
+          "p_value": 1.9e-05,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1443.5352,
+          "se": 337.187,
+          "ci_95_low": 738.7523,
+          "ci_95_high": 2102.6159,
+          "z_stat": 4.281,
+          "p_value": 1.9e-05,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Pune",
+        "n_treated_obs": 585,
+        "spend_inr": 973892.51,
+        "att": {
+          "estimate": 3.541,
+          "se": 0.905,
+          "ci_95_low": 1.7747,
+          "ci_95_high": 5.187,
+          "z_stat": 3.913,
+          "p_value": 9.1e-05,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 2071.5063,
+          "se": 529.4405,
+          "ci_95_low": 1038.1797,
+          "ci_95_high": 3034.4116,
+          "z_stat": 3.913,
+          "p_value": 9.1e-05,
+          "significant_at_5pct": true
+        }
+      }
+    ],
+    "group_time_count": 150
+  },
+  "primary_gmv": {
+    "outcome": "delivered_gmv_inr",
+    "mode": "within_city",
+    "active_only": true,
+    "full_active_only": false,
+    "n_treated_restaurant_weeks": 4573,
+    "total_spend_in_eval_cells_inr": 7773625.43,
+    "overall_att": {
+      "estimate": 1695.2643,
+      "se": 229.868,
+      "ci_95_low": 1284.9076,
+      "ci_95_high": 2166.5981,
+      "z_stat": 7.375,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "incremental_total": {
+      "estimate": 7752443.7893,
+      "se": 1051186.1778,
+      "ci_95_low": 5875882.594,
+      "ci_95_high": 9907853.242,
+      "z_stat": 7.375,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "pre_trend_test": {
+      "tested_event_times": [
+        -18,
+        -17,
+        -16,
+        -15,
+        -14,
+        -13,
+        -12,
+        -11,
+        -10,
+        -9,
+        -8,
+        -7,
+        -6,
+        -5,
+        -4,
+        -3,
+        -2
+      ],
+      "wald_chi2": 15.7152,
+      "df": 17,
+      "p_value": 0.544105,
+      "parallel_trends_pass": true
+    },
+    "event_study": [
+      {
+        "event_time": -18,
+        "n_treated_obs": 71,
+        "estimate": -585.45,
+        "se": 660.6611,
+        "ci_95_low": -1769.1593,
+        "ci_95_high": 760.7538,
+        "z_stat": -0.886,
+        "p_value": 0.375532,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -17,
+        "n_treated_obs": 149,
+        "estimate": -710.2241,
+        "se": 465.3148,
+        "ci_95_low": -1570.778,
+        "ci_95_high": 156.0031,
+        "z_stat": -1.526,
+        "p_value": 0.126928,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -16,
+        "n_treated_obs": 238,
+        "estimate": -283.3511,
+        "se": 408.3592,
+        "ci_95_low": -1116.9845,
+        "ci_95_high": 493.0471,
+        "z_stat": -0.694,
+        "p_value": 0.487759,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -15,
+        "n_treated_obs": 238,
+        "estimate": -707.7029,
+        "se": 375.9439,
+        "ci_95_low": -1476.6768,
+        "ci_95_high": 33.9528,
+        "z_stat": -1.882,
+        "p_value": 0.059772,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -14,
+        "n_treated_obs": 238,
+        "estimate": -462.8448,
+        "se": 375.6889,
+        "ci_95_low": -1258.9539,
+        "ci_95_high": 272.3408,
+        "z_stat": -1.232,
+        "p_value": 0.217953,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -13,
+        "n_treated_obs": 238,
+        "estimate": -248.2417,
+        "se": 375.8504,
+        "ci_95_low": -988.7756,
+        "ci_95_high": 442.8929,
+        "z_stat": -0.66,
+        "p_value": 0.508946,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -12,
+        "n_treated_obs": 238,
+        "estimate": -276.0424,
+        "se": 469.9491,
+        "ci_95_low": -1231.9377,
+        "ci_95_high": 607.9823,
+        "z_stat": -0.587,
+        "p_value": 0.556943,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -11,
+        "n_treated_obs": 238,
+        "estimate": -349.8903,
+        "se": 417.5036,
+        "ci_95_low": -1209.8337,
+        "ci_95_high": 424.6939,
+        "z_stat": -0.838,
+        "p_value": 0.402001,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -10,
+        "n_treated_obs": 304,
+        "estimate": -436.9997,
+        "se": 339.8791,
+        "ci_95_low": -1126.8489,
+        "ci_95_high": 247.2038,
+        "z_stat": -1.286,
+        "p_value": 0.19853,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -9,
+        "n_treated_obs": 357,
+        "estimate": 8.0211,
+        "se": 331.3155,
+        "ci_95_low": -642.083,
+        "ci_95_high": 621.6387,
+        "z_stat": 0.024,
+        "p_value": 0.980685,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -8,
+        "n_treated_obs": 411,
+        "estimate": 121.0633,
+        "se": 302.9601,
+        "ci_95_low": -553.0275,
+        "ci_95_high": 721.5094,
+        "z_stat": 0.4,
+        "p_value": 0.68945,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -7,
+        "n_treated_obs": 411,
+        "estimate": -180.6086,
+        "se": 319.0548,
+        "ci_95_low": -750.705,
+        "ci_95_high": 472.4661,
+        "z_stat": -0.566,
+        "p_value": 0.571343,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -6,
+        "n_treated_obs": 411,
+        "estimate": -23.4323,
+        "se": 305.1989,
+        "ci_95_low": -603.0514,
+        "ci_95_high": 545.0639,
+        "z_stat": -0.077,
+        "p_value": 0.938801,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -5,
+        "n_treated_obs": 411,
+        "estimate": -99.4028,
+        "se": 286.9368,
+        "ci_95_low": -606.266,
+        "ci_95_high": 491.2134,
+        "z_stat": -0.346,
+        "p_value": 0.729021,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -4,
+        "n_treated_obs": 411,
+        "estimate": 201.4947,
+        "se": 272.5382,
+        "ci_95_low": -302.3741,
+        "ci_95_high": 744.3244,
+        "z_stat": 0.739,
+        "p_value": 0.459709,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -3,
+        "n_treated_obs": 411,
+        "estimate": 316.7869,
+        "se": 279.1366,
+        "ci_95_low": -221.8541,
+        "ci_95_high": 828.2915,
+        "z_stat": 1.135,
+        "p_value": 0.256425,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -2,
+        "n_treated_obs": 411,
+        "estimate": 319.3807,
+        "se": 271.5272,
+        "ci_95_low": -214.7313,
+        "ci_95_high": 893.6072,
+        "z_stat": 1.176,
+        "p_value": 0.2395,
+        "significant_at_5pct": false,
+        "is_reference": false
+      },
+      {
+        "event_time": -1,
+        "n_treated_obs": 0,
+        "estimate": 0.0,
+        "se": 0.0,
+        "ci_95_low": 0.0,
+        "ci_95_high": 0.0,
+        "z_stat": 0.0,
+        "p_value": 1.0,
+        "significant_at_5pct": false,
+        "is_reference": true
+      },
+      {
+        "event_time": 0,
+        "n_treated_obs": 411,
+        "estimate": 738.4629,
+        "se": 278.8465,
+        "ci_95_low": 159.31,
+        "ci_95_high": 1259.3363,
+        "z_stat": 2.648,
+        "p_value": 0.00809,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 1,
+        "n_treated_obs": 411,
+        "estimate": 1465.419,
+        "se": 301.4646,
+        "ci_95_low": 927.4026,
+        "ci_95_high": 2081.017,
+        "z_stat": 4.861,
+        "p_value": 1e-06,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 2,
+        "n_treated_obs": 411,
+        "estimate": 1612.8786,
+        "se": 308.1562,
+        "ci_95_low": 1026.9712,
+        "ci_95_high": 2191.7617,
+        "z_stat": 5.234,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 3,
+        "n_treated_obs": 411,
+        "estimate": 1398.5172,
+        "se": 265.0996,
+        "ci_95_low": 908.607,
+        "ci_95_high": 1930.7233,
+        "z_stat": 5.275,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 4,
+        "n_treated_obs": 400,
+        "estimate": 1937.076,
+        "se": 299.4632,
+        "ci_95_low": 1347.0819,
+        "ci_95_high": 2580.6626,
+        "z_stat": 6.468,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 5,
+        "n_treated_obs": 386,
+        "estimate": 1544.0791,
+        "se": 305.9161,
+        "ci_95_low": 953.1982,
+        "ci_95_high": 2213.4131,
+        "z_stat": 5.047,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 6,
+        "n_treated_obs": 375,
+        "estimate": 2002.1936,
+        "se": 304.2576,
+        "ci_95_low": 1379.0942,
+        "ci_95_high": 2596.8006,
+        "z_stat": 6.581,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 7,
+        "n_treated_obs": 361,
+        "estimate": 1779.3378,
+        "se": 318.9754,
+        "ci_95_low": 1160.7031,
+        "ci_95_high": 2421.0927,
+        "z_stat": 5.578,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 8,
+        "n_treated_obs": 289,
+        "estimate": 1993.6414,
+        "se": 375.3466,
+        "ci_95_low": 1252.8173,
+        "ci_95_high": 2748.0852,
+        "z_stat": 5.311,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 9,
+        "n_treated_obs": 215,
+        "estimate": 2004.5556,
+        "se": 381.0105,
+        "ci_95_low": 1266.6535,
+        "ci_95_high": 2764.245,
+        "z_stat": 5.261,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 10,
+        "n_treated_obs": 133,
+        "estimate": 2131.5784,
+        "se": 431.9619,
+        "ci_95_low": 1369.3761,
+        "ci_95_high": 2970.7682,
+        "z_stat": 4.935,
+        "p_value": 1e-06,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 11,
+        "n_treated_obs": 131,
+        "estimate": 1285.6006,
+        "se": 457.9468,
+        "ci_95_low": 381.3162,
+        "ci_95_high": 2165.5002,
+        "z_stat": 2.807,
+        "p_value": 0.004996,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 12,
+        "n_treated_obs": 131,
+        "estimate": 1752.177,
+        "se": 498.7856,
+        "ci_95_low": 788.129,
+        "ci_95_high": 2729.0944,
+        "z_stat": 3.513,
+        "p_value": 0.000443,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 13,
+        "n_treated_obs": 131,
+        "estimate": 2443.9898,
+        "se": 519.8016,
+        "ci_95_low": 1409.7031,
+        "ci_95_high": 3480.4034,
+        "z_stat": 4.702,
+        "p_value": 3e-06,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 14,
+        "n_treated_obs": 131,
+        "estimate": 2019.4784,
+        "se": 520.2936,
+        "ci_95_low": 1081.8702,
+        "ci_95_high": 3056.8191,
+        "z_stat": 3.881,
+        "p_value": 0.000104,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 15,
+        "n_treated_obs": 131,
+        "estimate": 2412.044,
+        "se": 475.7491,
+        "ci_95_low": 1472.9449,
+        "ci_95_high": 3266.9772,
+        "z_stat": 5.07,
+        "p_value": 0.0,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 16,
+        "n_treated_obs": 78,
+        "estimate": 2602.9905,
+        "se": 690.5312,
+        "ci_95_low": 1193.8504,
+        "ci_95_high": 4022.8243,
+        "z_stat": 3.77,
+        "p_value": 0.000164,
+        "significant_at_5pct": true,
+        "is_reference": false
+      },
+      {
+        "event_time": 17,
+        "n_treated_obs": 37,
+        "estimate": 1422.7063,
+        "se": 1030.4107,
+        "ci_95_low": -700.4002,
+        "ci_95_high": 3289.3167,
+        "z_stat": 1.381,
+        "p_value": 0.167366,
+        "significant_at_5pct": false,
+        "is_reference": false
+      }
+    ],
+    "by_cohort": [
+      {
+        "cohort_week": 9,
+        "n_treated_obs": 797,
+        "estimate": 1734.479,
+        "se": 572.8341,
+        "ci_95_low": 571.4687,
+        "ci_95_high": 2864.4265,
+        "z_stat": 3.028,
+        "p_value": 0.002463,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 10,
+        "n_treated_obs": 778,
+        "estimate": 1513.3624,
+        "se": 548.6831,
+        "ci_95_low": 412.0148,
+        "ci_95_high": 2543.3276,
+        "z_stat": 2.758,
+        "p_value": 0.005813,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 11,
+        "n_treated_obs": 936,
+        "estimate": 1238.1357,
+        "se": 502.7371,
+        "ci_95_low": 216.7637,
+        "ci_95_high": 2205.0352,
+        "z_stat": 2.463,
+        "p_value": 0.013786,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 17,
+        "n_treated_obs": 837,
+        "estimate": 1988.4722,
+        "se": 504.3227,
+        "ci_95_low": 940.5369,
+        "ci_95_high": 3019.0176,
+        "z_stat": 3.943,
+        "p_value": 8.1e-05,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 18,
+        "n_treated_obs": 681,
+        "estimate": 1717.9754,
+        "se": 566.2134,
+        "ci_95_low": 687.8019,
+        "ci_95_high": 2832.8914,
+        "z_stat": 3.034,
+        "p_value": 0.002412,
+        "significant_at_5pct": true
+      },
+      {
+        "cohort_week": 19,
+        "n_treated_obs": 544,
+        "estimate": 2204.9277,
+        "se": 496.2105,
+        "ci_95_low": 1297.6137,
+        "ci_95_high": 3261.8456,
+        "z_stat": 4.444,
+        "p_value": 9e-06,
+        "significant_at_5pct": true
+      }
+    ],
+    "by_city": [
+      {
+        "city": "Ahmedabad",
+        "n_treated_obs": 420,
+        "spend_inr": 710517.56,
+        "att": {
+          "estimate": 2640.3696,
+          "se": 651.4042,
+          "ci_95_low": 1470.0481,
+          "ci_95_high": 3870.2558,
+          "z_stat": 4.053,
+          "p_value": 5e-05,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1108955.2254,
+          "se": 273589.7616,
+          "ci_95_low": 617420.195,
+          "ci_95_high": 1625507.4373,
+          "z_stat": 4.053,
+          "p_value": 5e-05,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Bengaluru",
+        "n_treated_obs": 634,
+        "spend_inr": 1099238.94,
+        "att": {
+          "estimate": 1883.5526,
+          "se": 547.1641,
+          "ci_95_low": 802.9051,
+          "ci_95_high": 2990.3773,
+          "z_stat": 3.442,
+          "p_value": 0.000577,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1194172.3462,
+          "se": 346902.07,
+          "ci_95_low": 509041.8206,
+          "ci_95_high": 1895899.2145,
+          "z_stat": 3.442,
+          "p_value": 0.000577,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Chennai",
+        "n_treated_obs": 669,
+        "spend_inr": 1167107.49,
+        "att": {
+          "estimate": 1046.8245,
+          "se": 618.686,
+          "ci_95_low": -100.3983,
+          "ci_95_high": 2305.755,
+          "z_stat": 1.692,
+          "p_value": 0.090644,
+          "significant_at_5pct": false
+        },
+        "incremental_total": {
+          "estimate": 700325.5811,
+          "se": 413900.9617,
+          "ci_95_low": -67166.4487,
+          "ci_95_high": 1542550.1214,
+          "z_stat": 1.692,
+          "p_value": 0.090644,
+          "significant_at_5pct": false
+        }
+      },
+      {
+        "city": "Delhi",
+        "n_treated_obs": 378,
+        "spend_inr": 665631.32,
+        "att": {
+          "estimate": 2533.4588,
+          "se": 905.0502,
+          "ci_95_low": 937.9469,
+          "ci_95_high": 4439.8536,
+          "z_stat": 2.799,
+          "p_value": 0.005122,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 957647.4342,
+          "se": 342108.9598,
+          "ci_95_low": 354543.9407,
+          "ci_95_high": 1678264.6497,
+          "z_stat": 2.799,
+          "p_value": 0.005122,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Hyderabad",
+        "n_treated_obs": 623,
+        "spend_inr": 1038108.92,
+        "att": {
+          "estimate": 1044.9559,
+          "se": 734.2792,
+          "ci_95_low": -567.4732,
+          "ci_95_high": 2517.2313,
+          "z_stat": 1.423,
+          "p_value": 0.154706,
+          "significant_at_5pct": false
+        },
+        "incremental_total": {
+          "estimate": 651007.5395,
+          "se": 457455.917,
+          "ci_95_low": -353535.7857,
+          "ci_95_high": 1568235.0836,
+          "z_stat": 1.423,
+          "p_value": 0.154706,
+          "significant_at_5pct": false
+        }
+      },
+      {
+        "city": "Jaipur",
+        "n_treated_obs": 466,
+        "spend_inr": 771364.1,
+        "att": {
+          "estimate": 1689.5693,
+          "se": 614.0527,
+          "ci_95_low": 389.1795,
+          "ci_95_high": 2834.6824,
+          "z_stat": 2.752,
+          "p_value": 0.005932,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 787339.2836,
+          "se": 286148.5409,
+          "ci_95_low": 181357.6634,
+          "ci_95_high": 1320962.006,
+          "z_stat": 2.752,
+          "p_value": 0.005932,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Kolkata",
+        "n_treated_obs": 366,
+        "spend_inr": 614950.05,
+        "att": {
+          "estimate": 1042.6878,
+          "se": 613.9304,
+          "ci_95_low": -181.0723,
+          "ci_95_high": 2209.2906,
+          "z_stat": 1.698,
+          "p_value": 0.089436,
+          "significant_at_5pct": false
+        },
+        "incremental_total": {
+          "estimate": 381623.7403,
+          "se": 224698.525,
+          "ci_95_low": -66272.4543,
+          "ci_95_high": 808600.3685,
+          "z_stat": 1.698,
+          "p_value": 0.089436,
+          "significant_at_5pct": false
+        }
+      },
+      {
+        "city": "Mumbai",
+        "n_treated_obs": 432,
+        "spend_inr": 732814.54,
+        "att": {
+          "estimate": 1847.7024,
+          "se": 555.4889,
+          "ci_95_low": 923.5599,
+          "ci_95_high": 3034.1137,
+          "z_stat": 3.326,
+          "p_value": 0.00088,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 798207.4366,
+          "se": 239971.1922,
+          "ci_95_low": 398977.8556,
+          "ci_95_high": 1310737.1261,
+          "z_stat": 3.326,
+          "p_value": 0.00088,
+          "significant_at_5pct": true
+        }
+      },
+      {
+        "city": "Pune",
+        "n_treated_obs": 585,
+        "spend_inr": 973892.51,
+        "att": {
+          "estimate": 2005.4106,
+          "se": 651.3892,
+          "ci_95_low": 726.6868,
+          "ci_95_high": 3319.8572,
+          "z_stat": 3.079,
+          "p_value": 0.002079,
+          "significant_at_5pct": true
+        },
+        "incremental_total": {
+          "estimate": 1173165.2025,
+          "se": 381062.6978,
+          "ci_95_low": 425111.7947,
+          "ci_95_high": 1942116.4884,
+          "z_stat": 3.079,
+          "p_value": 0.002079,
+          "significant_at_5pct": true
+        }
+      }
+    ],
+    "group_time_count": 150
+  },
+  "city_heterogeneity": [
+    {
+      "city": "Ahmedabad",
+      "is_wave_1": false,
+      "n_treated_obs": 420,
+      "ad_spend_inr": 710517.56,
+      "att_orders_per_week": {
+        "estimate": 3.7483,
+        "se": 0.9141,
+        "ci_95_low": 1.7731,
+        "ci_95_high": 5.4928,
+        "z_stat": 4.101,
+        "p_value": 4.1e-05,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 2640.3696,
+        "se": 651.4042,
+        "ci_95_low": 1470.0481,
+        "ci_95_high": 3870.2558,
+        "z_stat": 4.053,
+        "p_value": 5e-05,
+        "significant_at_5pct": true
+      },
+      "incremental_orders": {
+        "estimate": 1574.2958,
+        "se": 383.9097,
+        "ci_95_low": 744.6861,
+        "ci_95_high": 2306.986,
+        "z_stat": 4.101,
+        "p_value": 4.1e-05,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 1108955.2254,
+        "se": 273589.7616,
+        "ci_95_low": 617420.195,
+        "ci_95_high": 1625507.4373,
+        "z_stat": 4.053,
+        "p_value": 5e-05,
+        "significant_at_5pct": true
+      },
+      "incremental_roas": 1.5608
+    },
+    {
+      "city": "Bengaluru",
+      "is_wave_1": true,
+      "n_treated_obs": 634,
+      "ad_spend_inr": 1099238.94,
+      "att_orders_per_week": {
+        "estimate": 3.2514,
+        "se": 0.7194,
+        "ci_95_low": 1.8691,
+        "ci_95_high": 4.6063,
+        "z_stat": 4.52,
+        "p_value": 6e-06,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 1883.5526,
+        "se": 547.1641,
+        "ci_95_low": 802.9051,
+        "ci_95_high": 2990.3773,
+        "z_stat": 3.442,
+        "p_value": 0.000577,
+        "significant_at_5pct": true
+      },
+      "incremental_orders": {
+        "estimate": 2061.3974,
+        "se": 456.09,
+        "ci_95_low": 1185.0042,
+        "ci_95_high": 2920.4019,
+        "z_stat": 4.52,
+        "p_value": 6e-06,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 1194172.3462,
+        "se": 346902.07,
+        "ci_95_low": 509041.8206,
+        "ci_95_high": 1895899.2145,
+        "z_stat": 3.442,
+        "p_value": 0.000577,
+        "significant_at_5pct": true
+      },
+      "incremental_roas": 1.0864
+    },
+    {
+      "city": "Chennai",
+      "is_wave_1": true,
+      "n_treated_obs": 669,
+      "ad_spend_inr": 1167107.49,
+      "att_orders_per_week": {
+        "estimate": 1.9108,
+        "se": 1.0237,
+        "ci_95_low": 0.1098,
+        "ci_95_high": 3.8414,
+        "z_stat": 1.867,
+        "p_value": 0.061967,
+        "significant_at_5pct": false
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 1046.8245,
+        "se": 618.686,
+        "ci_95_low": -100.3983,
+        "ci_95_high": 2305.755,
+        "z_stat": 1.692,
+        "p_value": 0.090644,
+        "significant_at_5pct": false
+      },
+      "incremental_orders": {
+        "estimate": 1278.3378,
+        "se": 684.874,
+        "ci_95_low": 73.4888,
+        "ci_95_high": 2569.8863,
+        "z_stat": 1.867,
+        "p_value": 0.061967,
+        "significant_at_5pct": false
+      },
+      "incremental_gmv_inr": {
+        "estimate": 700325.5811,
+        "se": 413900.9617,
+        "ci_95_low": -67166.4487,
+        "ci_95_high": 1542550.1214,
+        "z_stat": 1.692,
+        "p_value": 0.090644,
+        "significant_at_5pct": false
+      },
+      "incremental_roas": 0.6001
+    },
+    {
+      "city": "Delhi",
+      "is_wave_1": false,
+      "n_treated_obs": 378,
+      "ad_spend_inr": 665631.32,
+      "att_orders_per_week": {
+        "estimate": 3.1289,
+        "se": 1.2118,
+        "ci_95_low": 0.6893,
+        "ci_95_high": 5.6845,
+        "z_stat": 2.582,
+        "p_value": 0.009823,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 2533.4588,
+        "se": 905.0502,
+        "ci_95_low": 937.9469,
+        "ci_95_high": 4439.8536,
+        "z_stat": 2.799,
+        "p_value": 0.005122,
+        "significant_at_5pct": true
+      },
+      "incremental_orders": {
+        "estimate": 1182.7237,
+        "se": 458.067,
+        "ci_95_low": 260.562,
+        "ci_95_high": 2148.7235,
+        "z_stat": 2.582,
+        "p_value": 0.009823,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 957647.4342,
+        "se": 342108.9598,
+        "ci_95_low": 354543.9407,
+        "ci_95_high": 1678264.6497,
+        "z_stat": 2.799,
+        "p_value": 0.005122,
+        "significant_at_5pct": true
+      },
+      "incremental_roas": 1.4387
+    },
+    {
+      "city": "Hyderabad",
+      "is_wave_1": true,
+      "n_treated_obs": 623,
+      "ad_spend_inr": 1038108.92,
+      "att_orders_per_week": {
+        "estimate": 3.1414,
+        "se": 0.9819,
+        "ci_95_low": 1.0173,
+        "ci_95_high": 4.8379,
+        "z_stat": 3.199,
+        "p_value": 0.001378,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 1044.9559,
+        "se": 734.2792,
+        "ci_95_low": -567.4732,
+        "ci_95_high": 2517.2313,
+        "z_stat": 1.423,
+        "p_value": 0.154706,
+        "significant_at_5pct": false
+      },
+      "incremental_orders": {
+        "estimate": 1957.0921,
+        "se": 611.74,
+        "ci_95_low": 633.7967,
+        "ci_95_high": 3014.0221,
+        "z_stat": 3.199,
+        "p_value": 0.001378,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 651007.5395,
+        "se": 457455.917,
+        "ci_95_low": -353535.7857,
+        "ci_95_high": 1568235.0836,
+        "z_stat": 1.423,
+        "p_value": 0.154706,
+        "significant_at_5pct": false
+      },
+      "incremental_roas": 0.6271
+    },
+    {
+      "city": "Jaipur",
+      "is_wave_1": false,
+      "n_treated_obs": 466,
+      "ad_spend_inr": 771364.1,
+      "att_orders_per_week": {
+        "estimate": 2.3319,
+        "se": 1.0099,
+        "ci_95_low": 0.0785,
+        "ci_95_high": 4.2621,
+        "z_stat": 2.309,
+        "p_value": 0.020941,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 1689.5693,
+        "se": 614.0527,
+        "ci_95_low": 389.1795,
+        "ci_95_high": 2834.6824,
+        "z_stat": 2.752,
+        "p_value": 0.005932,
+        "significant_at_5pct": true
+      },
+      "incremental_orders": {
+        "estimate": 1086.6866,
+        "se": 470.6229,
+        "ci_95_low": 36.5981,
+        "ci_95_high": 1986.1343,
+        "z_stat": 2.309,
+        "p_value": 0.020941,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 787339.2836,
+        "se": 286148.5409,
+        "ci_95_low": 181357.6634,
+        "ci_95_high": 1320962.006,
+        "z_stat": 2.752,
+        "p_value": 0.005932,
+        "significant_at_5pct": true
+      },
+      "incremental_roas": 1.0207
+    },
+    {
+      "city": "Kolkata",
+      "is_wave_1": false,
+      "n_treated_obs": 366,
+      "ad_spend_inr": 614950.05,
+      "att_orders_per_week": {
+        "estimate": 2.3086,
+        "se": 0.8154,
+        "ci_95_low": 0.684,
+        "ci_95_high": 3.7885,
+        "z_stat": 2.831,
+        "p_value": 0.004637,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 1042.6878,
+        "se": 613.9304,
+        "ci_95_low": -181.0723,
+        "ci_95_high": 2209.2906,
+        "z_stat": 1.698,
+        "p_value": 0.089436,
+        "significant_at_5pct": false
+      },
+      "incremental_orders": {
+        "estimate": 844.961,
+        "se": 298.4456,
+        "ci_95_low": 250.3601,
+        "ci_95_high": 1386.5822,
+        "z_stat": 2.831,
+        "p_value": 0.004637,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 381623.7403,
+        "se": 224698.525,
+        "ci_95_low": -66272.4543,
+        "ci_95_high": 808600.3685,
+        "z_stat": 1.698,
+        "p_value": 0.089436,
+        "significant_at_5pct": false
+      },
+      "incremental_roas": 0.6206
+    },
+    {
+      "city": "Mumbai",
+      "is_wave_1": false,
+      "n_treated_obs": 432,
+      "ad_spend_inr": 732814.54,
+      "att_orders_per_week": {
+        "estimate": 3.3415,
+        "se": 0.7805,
+        "ci_95_low": 1.7101,
+        "ci_95_high": 4.8672,
+        "z_stat": 4.281,
+        "p_value": 1.9e-05,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 1847.7024,
+        "se": 555.4889,
+        "ci_95_low": 923.5599,
+        "ci_95_high": 3034.1137,
+        "z_stat": 3.326,
+        "p_value": 0.00088,
+        "significant_at_5pct": true
+      },
+      "incremental_orders": {
+        "estimate": 1443.5352,
+        "se": 337.187,
+        "ci_95_low": 738.7523,
+        "ci_95_high": 2102.6159,
+        "z_stat": 4.281,
+        "p_value": 1.9e-05,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 798207.4366,
+        "se": 239971.1922,
+        "ci_95_low": 398977.8556,
+        "ci_95_high": 1310737.1261,
+        "z_stat": 3.326,
+        "p_value": 0.00088,
+        "significant_at_5pct": true
+      },
+      "incremental_roas": 1.0892
+    },
+    {
+      "city": "Pune",
+      "is_wave_1": true,
+      "n_treated_obs": 585,
+      "ad_spend_inr": 973892.51,
+      "att_orders_per_week": {
+        "estimate": 3.541,
+        "se": 0.905,
+        "ci_95_low": 1.7747,
+        "ci_95_high": 5.187,
+        "z_stat": 3.913,
+        "p_value": 9.1e-05,
+        "significant_at_5pct": true
+      },
+      "att_gmv_per_week_inr": {
+        "estimate": 2005.4106,
+        "se": 651.3892,
+        "ci_95_low": 726.6868,
+        "ci_95_high": 3319.8572,
+        "z_stat": 3.079,
+        "p_value": 0.002079,
+        "significant_at_5pct": true
+      },
+      "incremental_orders": {
+        "estimate": 2071.5063,
+        "se": 529.4405,
+        "ci_95_low": 1038.1797,
+        "ci_95_high": 3034.4116,
+        "z_stat": 3.913,
+        "p_value": 9.1e-05,
+        "significant_at_5pct": true
+      },
+      "incremental_gmv_inr": {
+        "estimate": 1173165.2025,
+        "se": 381062.6978,
+        "ci_95_low": 425111.7947,
+        "ci_95_high": 1942116.4884,
+        "z_stat": 3.079,
+        "p_value": 0.002079,
+        "significant_at_5pct": true
+      },
+      "incremental_roas": 1.2046
+    }
+  ],
+  "wave_heterogeneity": {
+    "wave_1": {
+      "cities": [
+        "Bengaluru",
+        "Hyderabad",
+        "Pune",
+        "Chennai"
+      ],
+      "launch_date": "2026-06-01",
+      "att_orders": {
+        "estimate": 2.9344,
+        "se": 0.4454,
+        "ci_95_low": 2.0866,
+        "ci_95_high": 3.7884,
+        "z_stat": 6.589,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1480.9521,
+        "se": 312.8717,
+        "ci_95_low": 869.5877,
+        "ci_95_high": 2064.3565,
+        "z_stat": 4.733,
+        "p_value": 2e-06,
+        "significant_at_5pct": true
+      },
+      "incremental_roas_point": 0.8692
+    },
+    "wave_2": {
+      "cities": [
+        "Ahmedabad",
+        "Delhi",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai"
+      ],
+      "launch_date": "2026-07-27",
+      "att_orders": {
+        "estimate": 2.9739,
+        "se": 0.4198,
+        "ci_95_low": 2.2156,
+        "ci_95_high": 3.883,
+        "z_stat": 7.084,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1956.243,
+        "se": 305.1782,
+        "ci_95_low": 1400.1739,
+        "ci_95_high": 2579.27,
+        "z_stat": 6.41,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "incremental_roas_point": 1.1541
+    }
+  },
+  "kolkata_sensitivity": {
+    "incident_summary": {
+      "city": "Kolkata",
+      "dataset_week": 21,
+      "iso_week": "2026-W35",
+      "dates": "2026-08-24 to 2026-08-29 (hotfix 7.4.1 on 2026-08-30)",
+      "cause": "Android 7.4.0 UPI payment failure regression (64.47% clean UPI failure rate)"
+    },
+    "cs_did_baseline_all": {
+      "att_orders": {
+        "estimate": 2.9522,
+        "se": 0.3303,
+        "ci_95_low": 2.3325,
+        "ci_95_high": 3.6043,
+        "z_stat": 8.938,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1695.2643,
+        "se": 229.868,
+        "ci_95_low": 1284.9076,
+        "ci_95_high": 2166.5981,
+        "z_stat": 7.375,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "inc_roas_point": 0.9973
+    },
+    "cs_did_exclude_kolkata_week21": {
+      "att_orders": {
+        "estimate": 2.9673,
+        "se": 0.3323,
+        "ci_95_low": 2.3473,
+        "ci_95_high": 3.6131,
+        "z_stat": 8.929,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1706.6523,
+        "se": 231.1764,
+        "ci_95_low": 1299.1232,
+        "ci_95_high": 2179.9471,
+        "z_stat": 7.382,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "inc_roas_point": 1.0044
+    },
+    "cs_did_exclude_kolkata_entirely": {
+      "att_orders": {
+        "estimate": 3.0082,
+        "se": 0.3294,
+        "ci_95_low": 2.4003,
+        "ci_95_high": 3.6791,
+        "z_stat": 9.133,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1752.0371,
+        "se": 236.623,
+        "ci_95_low": 1313.3194,
+        "ci_95_high": 2186.5206,
+        "z_stat": 7.404,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "inc_roas_point": 1.0296
+    },
+    "kolkata_only_diagnostics": {
+      "delivered_orders_all_weeks": {
+        "estimate": 2.3086,
+        "se": 0.8553,
+        "ci_95_low": 0.5263,
+        "ci_95_high": 3.8874,
+        "z_stat": 2.699,
+        "p_value": 0.00695,
+        "significant_at_5pct": true
+      },
+      "total_attempts_all_weeks": {
+        "estimate": 2.4807,
+        "se": 0.8738,
+        "ci_95_low": 0.7984,
+        "ci_95_high": 4.1379,
+        "z_stat": 2.839,
+        "p_value": 0.004528,
+        "significant_at_5pct": true
+      },
+      "delivered_orders_excl_week21": {
+        "estimate": 2.4383,
+        "se": 0.876,
+        "ci_95_low": 0.6746,
+        "ci_95_high": 4.1317,
+        "z_stat": 2.783,
+        "p_value": 0.00538,
+        "significant_at_5pct": true
+      }
+    },
+    "twfe_without_incident_control": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_orders",
+      "treatment_col": "is_active_campaign_week",
+      "city_week_fe": false,
+      "weather_controls": true,
+      "incident_control": false,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 2.8789,
+      "se": 0.1789,
+      "ci_95_low": 2.5279,
+      "ci_95_high": 3.2299,
+      "t_stat": 16.094,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "twfe_with_incident_control": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_orders",
+      "treatment_col": "is_active_campaign_week",
+      "city_week_fe": false,
+      "weather_controls": true,
+      "incident_control": true,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 2.8831,
+      "se": 0.178,
+      "ci_95_low": 2.5338,
+      "ci_95_high": 3.2324,
+      "t_stat": 16.195,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    }
+  },
+  "robustness_checks": {
+    "cs_did_post_start_itt_orders": {
+      "estimate": 2.724,
+      "se": 0.3326,
+      "ci_95_low": 2.0727,
+      "ci_95_high": 3.3606,
+      "z_stat": 8.19,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_post_start_itt_gmv": {
+      "estimate": 1530.3521,
+      "se": 226.47,
+      "ci_95_low": 1111.9378,
+      "ci_95_high": 2024.0251,
+      "z_stat": 6.757,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_post_start_itt_inc_roas_point": 1.0018,
+    "cs_did_full_active_weeks_orders": {
+      "estimate": 3.1149,
+      "se": 0.3338,
+      "ci_95_low": 2.4819,
+      "ci_95_high": 3.7887,
+      "z_stat": 9.332,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_full_active_weeks_gmv": {
+      "estimate": 1795.657,
+      "se": 234.7451,
+      "ci_95_low": 1375.5141,
+      "ci_95_high": 2272.6316,
+      "z_stat": 7.649,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_full_active_weeks_inc_roas_point": 1.0081,
+    "cs_did_unconditional_pooled_orders": {
+      "estimate": 2.9417,
+      "se": 0.3386,
+      "ci_95_low": 2.288,
+      "ci_95_high": 3.6185,
+      "z_stat": 8.689,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_ipw_orders": {
+      "estimate": 3.0871,
+      "se": 0.3609,
+      "ci_95_low": 2.3639,
+      "ci_95_high": 3.8017,
+      "z_stat": 8.553,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_ipw_orders_pretrend": {
+      "tested_event_times": [
+        -18,
+        -17,
+        -16,
+        -15,
+        -14,
+        -13,
+        -12,
+        -11,
+        -10,
+        -9,
+        -8,
+        -7,
+        -6,
+        -5,
+        -4,
+        -3,
+        -2
+      ],
+      "wald_chi2": 32.9892,
+      "df": 17,
+      "p_value": 0.011307,
+      "parallel_trends_pass": false
+    },
+    "cs_did_ipw_gmv": {
+      "estimate": 1743.1193,
+      "se": 246.2443,
+      "ci_95_low": 1275.5924,
+      "ci_95_high": 2180.8521,
+      "z_stat": 7.079,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_ipw_inc_roas": {
+      "estimate": 1.0254,
+      "se": 0.1449,
+      "ci_95_low": 0.7504,
+      "ci_95_high": 1.2829,
+      "z_stat": 7.079,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_psm_matched_orders": {
+      "estimate": 2.8522,
+      "se": 0.3895,
+      "ci_95_low": 2.1291,
+      "ci_95_high": 3.574,
+      "z_stat": 7.322,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_psm_matched_orders_pretrend": {
+      "tested_event_times": [
+        -18,
+        -17,
+        -16,
+        -15,
+        -14,
+        -13,
+        -12,
+        -11,
+        -10,
+        -9,
+        -8,
+        -7,
+        -6,
+        -5,
+        -4,
+        -3,
+        -2
+      ],
+      "wald_chi2": 25.9193,
+      "df": 17,
+      "p_value": 0.075943,
+      "parallel_trends_pass": true
+    },
+    "cs_did_psm_matched_gmv": {
+      "estimate": 1713.5181,
+      "se": 260.9936,
+      "ci_95_low": 1210.3742,
+      "ci_95_high": 2170.3285,
+      "z_stat": 6.565,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_psm_matched_inc_roas_point": 1.008,
+    "cs_did_log_delivered_orders": {
+      "estimate": 0.1088,
+      "se": 0.0129,
+      "ci_95_low": 0.085,
+      "ci_95_high": 0.1345,
+      "z_stat": 8.399,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "cs_did_approx_pct_order_lift": 11.49,
+    "cs_did_total_order_attempts": {
+      "estimate": 3.1375,
+      "se": 0.3401,
+      "ci_95_low": 2.5295,
+      "ci_95_high": 3.8213,
+      "z_stat": 9.225,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "objective_orders_only": {
+      "att_orders": {
+        "estimate": 2.8891,
+        "se": 0.3625,
+        "ci_95_low": 2.2161,
+        "ci_95_high": 3.6019,
+        "z_stat": 7.971,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1697.9372,
+        "se": 264.6657,
+        "ci_95_low": 1181.1963,
+        "ci_95_high": 2238.9228,
+        "z_stat": 6.415,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "spend_inr": 6119709.09,
+      "inc_roas_point": 0.9969
+    },
+    "objective_visibility_only": {
+      "att_orders": {
+        "estimate": 3.1839,
+        "se": 0.4352,
+        "ci_95_low": 2.2828,
+        "ci_95_high": 4.0237,
+        "z_stat": 7.315,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "att_gmv": {
+        "estimate": 1685.4646,
+        "se": 322.6603,
+        "ci_95_low": 1061.482,
+        "ci_95_high": 2360.5494,
+        "z_stat": 5.224,
+        "p_value": 0.0,
+        "significant_at_5pct": true
+      },
+      "spend_inr": 1653916.34,
+      "inc_roas_point": 0.9987
+    },
+    "twfe_basic_orders": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_orders",
+      "treatment_col": "is_active_campaign_week",
+      "city_week_fe": false,
+      "weather_controls": false,
+      "incident_control": false,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 2.8531,
+      "se": 0.179,
+      "ci_95_low": 2.5019,
+      "ci_95_high": 3.2044,
+      "t_stat": 15.94,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "twfe_weather_and_incident_orders": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_orders",
+      "treatment_col": "is_active_campaign_week",
+      "city_week_fe": false,
+      "weather_controls": true,
+      "incident_control": true,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 2.8831,
+      "se": 0.178,
+      "ci_95_low": 2.5338,
+      "ci_95_high": 3.2324,
+      "t_stat": 16.195,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "twfe_city_week_fe_orders": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_orders",
+      "treatment_col": "is_active_campaign_week",
+      "city_week_fe": true,
+      "weather_controls": false,
+      "incident_control": false,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 2.9792,
+      "se": 0.1853,
+      "ci_95_low": 2.6157,
+      "ci_95_high": 3.3427,
+      "t_stat": 16.082,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "twfe_city_week_fe_gmv": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_gmv_inr",
+      "treatment_col": "is_active_campaign_week",
+      "city_week_fe": true,
+      "weather_controls": false,
+      "incident_control": false,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 1682.7236,
+      "se": 123.7597,
+      "ci_95_low": 1439.8867,
+      "ci_95_high": 1925.5605,
+      "t_stat": 13.597,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    },
+    "twfe_city_week_fe_itt_orders": {
+      "estimator": "TWFE_OLS_CR1_clustered",
+      "outcome": "delivered_orders",
+      "treatment_col": "is_post_start_itt",
+      "city_week_fe": true,
+      "weather_controls": false,
+      "incident_control": false,
+      "n_obs": 28080,
+      "n_clusters": 1080,
+      "estimate": 3.0866,
+      "se": 0.1975,
+      "ci_95_low": 2.699,
+      "ci_95_high": 3.4742,
+      "t_stat": 15.625,
+      "p_value": 0.0,
+      "significant_at_5pct": true
+    }
+  }
+}

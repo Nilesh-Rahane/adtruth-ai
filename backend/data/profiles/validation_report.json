@@ -1,0 +1,352 @@
+{
+  "all_passed": true,
+  "passed_count": 30,
+  "warn_count": 3,
+  "fail_count": 0,
+  "checks": [
+    {
+      "name": "orders_row_conservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 813135,
+      "expected": 813135,
+      "message": "clean.orders (811,935) + rejected_duplicates (1,200) = 813,135 vs raw.orders (813,135)"
+    },
+    {
+      "name": "ad_clicks_row_preservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 804876,
+      "expected": 804876,
+      "message": "clean.ad_clicks retains all raw rows (804,876/804,876)"
+    },
+    {
+      "name": "ad_impressions_row_preservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 30821,
+      "expected": 30821,
+      "message": "clean.ad_impressions retains all raw rows (30,821/30,821)"
+    },
+    {
+      "name": "campaigns_row_preservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 411,
+      "expected": 411,
+      "message": "clean.campaigns retains all raw rows (411/411)"
+    },
+    {
+      "name": "restaurants_row_preservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 1080,
+      "expected": 1080,
+      "message": "clean.restaurants retains all raw rows (1,080/1,080)"
+    },
+    {
+      "name": "sessions_row_preservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 4920,
+      "expected": 4920,
+      "message": "clean.sessions retains all raw rows (4,920/4,920)"
+    },
+    {
+      "name": "calendar_row_preservation",
+      "category": "preservation",
+      "status": "PASS",
+      "actual": 1638,
+      "expected": 1638,
+      "message": "clean.calendar retains all raw rows (1,638/1,638)"
+    },
+    {
+      "name": "clean.orders_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.orders(order_id): 0"
+    },
+    {
+      "name": "clean.ad_clicks_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.ad_clicks(click_id): 0"
+    },
+    {
+      "name": "clean.campaigns_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.campaigns(campaign_id): 0"
+    },
+    {
+      "name": "clean.restaurants_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.restaurants(restaurant_id): 0"
+    },
+    {
+      "name": "clean.ad_impressions_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.ad_impressions(campaign_id, date): 0"
+    },
+    {
+      "name": "clean.calendar_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.calendar(date, city): 0"
+    },
+    {
+      "name": "clean.sessions_unique_key",
+      "category": "uniqueness",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Duplicate groups on clean.sessions(city, date, platform, app_version): 0"
+    },
+    {
+      "name": "clean.orders_canonical_cities",
+      "category": "city_standardization",
+      "status": "PASS",
+      "actual": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "expected": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "message": "clean.orders has 9 canonical cities"
+    },
+    {
+      "name": "clean.restaurants_canonical_cities",
+      "category": "city_standardization",
+      "status": "PASS",
+      "actual": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "expected": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "message": "clean.restaurants has 9 canonical cities"
+    },
+    {
+      "name": "clean.sessions_canonical_cities",
+      "category": "city_standardization",
+      "status": "PASS",
+      "actual": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "expected": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "message": "clean.sessions has 9 canonical cities"
+    },
+    {
+      "name": "clean.calendar_canonical_cities",
+      "category": "city_standardization",
+      "status": "PASS",
+      "actual": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "expected": [
+        "Ahmedabad",
+        "Bengaluru",
+        "Chennai",
+        "Delhi",
+        "Hyderabad",
+        "Jaipur",
+        "Kolkata",
+        "Mumbai",
+        "Pune"
+      ],
+      "message": "clean.calendar has 9 canonical cities"
+    },
+    {
+      "name": "orders_match_restaurant_city",
+      "category": "city_standardization",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "clean.orders rows where city != restaurant_city: 0"
+    },
+    {
+      "name": "missing_customer_flag_consistency",
+      "category": "missing_values",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "NULL customer_id rows preserved and flagged: 397 (flag mismatches: 0)"
+    },
+    {
+      "name": "campaign_date_ranges_valid",
+      "category": "campaign_integrity",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Campaigns with end_date < start_date: 0"
+    },
+    {
+      "name": "clicks_valid_campaign_fk",
+      "category": "click_integrity",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Clicks referencing invalid campaign_id: 0"
+    },
+    {
+      "name": "clicks_restaurant_matches_campaign",
+      "category": "click_integrity",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Clicks with restaurant_id != campaign.restaurant_id: 0"
+    },
+    {
+      "name": "clicks_after_campaign_end",
+      "category": "click_integrity",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Clicks after campaign end_date: 0"
+    },
+    {
+      "name": "clicks_pre_campaign_start_flagged",
+      "category": "click_integrity",
+      "status": "WARN",
+      "actual": 368,
+      "expected": 0,
+      "message": "Pre-campaign-start clicks preserved & flagged (is_pre_campaign_start=TRUE): 368"
+    },
+    {
+      "name": "clicks_potential_duplicate_burst_flagged",
+      "category": "click_integrity",
+      "status": "WARN",
+      "actual": 2,
+      "expected": 0,
+      "message": "Clicks sharing (restaurant, customer, click_ts, campaign) flagged: 2"
+    },
+    {
+      "name": "impressions_valid_campaign_fk",
+      "category": "impression_integrity",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Impression rows with invalid campaign_id: 0"
+    },
+    {
+      "name": "impressions_viewable_bounds",
+      "category": "impression_integrity",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Impression rows violating 0 <= viewable <= impressions: 0"
+    },
+    {
+      "name": "impressions_pre_campaign_start_flagged",
+      "category": "impression_integrity",
+      "status": "WARN",
+      "actual": 271,
+      "expected": 0,
+      "message": "Pre-campaign-start impression rows preserved & flagged (is_pre_campaign_start=TRUE): 271"
+    },
+    {
+      "name": "orders_financial_sanity",
+      "category": "financial",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Orders violating positive value / valid discount bounds: 0"
+    },
+    {
+      "name": "clicks_cost_sanity",
+      "category": "financial",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Clicks violating 0 < cost_inr <= cpc_bid_inr: 0"
+    },
+    {
+      "name": "campaigns_financial_sanity",
+      "category": "financial",
+      "status": "PASS",
+      "actual": 0,
+      "expected": 0,
+      "message": "Campaigns with non-positive bid or daily budget: 0"
+    },
+    {
+      "name": "clean_schema_column_types",
+      "category": "schema_types",
+      "status": "PASS",
+      "actual": [],
+      "expected": [],
+      "message": "Verified 21 key column types in clean schema"
+    }
+  ]
+}
