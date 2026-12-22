@@ -324,6 +324,7 @@ def test_cors_preflight_and_requests_for_vercel_and_streamlit_origins() -> None:
     approved_origins = [
         "https://adtruth-ai-web.vercel.app",
         "https://adtruth-ai-tmvkbeuybrrmtcfd2gy6rj.streamlit.app",
+        "https://adtruth-ai-8sjsgxfknpbqymwkz5wytk.streamlit.app",
     ]
     cfg = _secured_settings(
         environment="production",
