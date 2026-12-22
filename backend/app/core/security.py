@@ -18,6 +18,7 @@ from fastapi import HTTPException, Request
 from app.core.config import Settings
 
 SESSION_COOKIE_NAME = "adtruth_analyst_session"
+RESTAURANT_SESSION_COOKIE_NAME = "adtruth_restaurant_session"
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,15 @@ class SessionPayload:
     """Verified server-issued analyst session claims."""
 
     sid: str
+    exp: int
+
+
+@dataclass(frozen=True)
+class RestaurantSessionPayload:
+    """Verified server-issued restaurant portal session claims."""
+
+    sid: str
+    restaurant_id: str
     exp: int
 
 
@@ -75,6 +85,69 @@ class AnalystSessionManager:
         if ts >= exp:
             return None
         return SessionPayload(sid=sid, exp=exp)
+
+
+class RestaurantSessionManager:
+    """Stateless HMAC-SHA256 signed session cookie manager scoped to a single restaurant_id."""
+
+    def __init__(self, secret: str = "", ttl_seconds: int = 3600) -> None:
+        cleaned = (secret or "").strip()
+        self._key = (cleaned if cleaned else secrets.token_urlsafe(32)).encode("utf-8")
+        self.ttl_seconds = max(60, int(ttl_seconds))
+
+    def _sign(self, payload_b64: str) -> str:
+        digest = hmac.new(self._key, payload_b64.encode("ascii"), hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+    def create_token(
+        self, restaurant_id: str, now: Optional[int] = None
+    ) -> Tuple[str, RestaurantSessionPayload]:
+        ts = int(now if now is not None else time.time())
+        payload = RestaurantSessionPayload(
+            sid=secrets.token_urlsafe(16),
+            restaurant_id=restaurant_id.strip(),
+            exp=ts + self.ttl_seconds,
+        )
+        raw = json.dumps(
+            {
+                "sid": payload.sid,
+                "restaurant_id": payload.restaurant_id,
+                "exp": payload.exp,
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        payload_b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        sig = self._sign(payload_b64)
+        return f"{payload_b64}.{sig}", payload
+
+    def verify_token(
+        self, token: Optional[str], now: Optional[int] = None
+    ) -> Optional[RestaurantSessionPayload]:
+        if not token or not isinstance(token, str) or "." not in token:
+            return None
+        parts = token.split(".", 1)
+        if len(parts) != 2:
+            return None
+        payload_b64, sig = parts
+        expected_sig = self._sign(payload_b64)
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        try:
+            padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+            data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+            sid = data.get("sid")
+            restaurant_id = data.get("restaurant_id")
+            exp = int(data.get("exp"))
+        except Exception:
+            return None
+        if not isinstance(sid, str) or not sid:
+            return None
+        if not isinstance(restaurant_id, str) or not restaurant_id.strip():
+            return None
+        ts = int(now if now is not None else time.time())
+        if ts >= exp:
+            return None
+        return RestaurantSessionPayload(sid=sid, restaurant_id=restaurant_id.strip(), exp=exp)
 
 
 class InMemoryRateLimiter:
@@ -137,7 +210,9 @@ def verify_csrf_origin(request: Request, settings: Settings) -> None:
             raise HTTPException(status_code=403, detail="Referer origin not allowed.")
         return
 
-    if settings.is_production and SESSION_COOKIE_NAME in request.cookies:
+    if settings.is_production and (
+        SESSION_COOKIE_NAME in request.cookies or RESTAURANT_SESSION_COOKIE_NAME in request.cookies
+    ):
         raise HTTPException(status_code=403, detail="Missing Origin header for session request.")
 
 

@@ -320,6 +320,59 @@ def test_judge_demo_access_code_flow_and_public_analytics_access() -> None:
         assert r_ask.status_code == 200
 
 
+def test_cors_preflight_and_requests_for_vercel_and_streamlit_origins() -> None:
+    approved_origins = [
+        "https://adtruth-ai-web.vercel.app",
+        "https://adtruth-ai-tmvkbeuybrrmtcfd2gy6rj.streamlit.app",
+    ]
+    cfg = _secured_settings(
+        environment="production",
+        public_demo_mode=True,
+        analyst_access_code="",
+        session_cookie_secure=False,
+        cors_origins=approved_origins,
+    )
+    app = create_app(cfg)
+
+    with TestClient(app) as client:
+        for origin in approved_origins:
+            r_opt = client.options(
+                "/api/v1/analytics/overview",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "GET",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            assert r_opt.status_code == 200
+            assert r_opt.headers.get("access-control-allow-origin") == origin
+            assert r_opt.headers.get("access-control-allow-credentials") == "true"
+
+            r_get = client.get("/api/v1/analytics/overview", headers={"Origin": origin})
+            assert r_get.status_code == 200
+            assert r_get.headers.get("access-control-allow-origin") == origin
+            assert r_get.headers.get("access-control-allow-credentials") == "true"
+
+            r_sess = client.post("/api/v1/analyst/session", json={}, headers={"Origin": origin})
+            assert r_sess.status_code == 200
+            assert r_sess.headers.get("access-control-allow-origin") == origin
+            assert r_sess.headers.get("access-control-allow-credentials") == "true"
+
+        # Unauthorized origin must remain blocked
+        evil = "https://evil.example.net"
+        r_bad_opt = client.options(
+            "/api/v1/analytics/overview",
+            headers={"Origin": evil, "Access-Control-Request-Method": "GET"},
+        )
+        assert r_bad_opt.headers.get("access-control-allow-origin") is None
+
+        r_bad_get = client.get("/api/v1/analytics/overview", headers={"Origin": evil})
+        assert r_bad_get.headers.get("access-control-allow-origin") is None
+
+        r_bad_post = client.post("/api/v1/analyst/session", json={}, headers={"Origin": evil})
+        assert r_bad_post.status_code == 403
+
+
 def test_public_demo_mode_auto_session_and_security_protections(monkeypatch: pytest.MonkeyPatch) -> None:
     secret_key = "gsk_mocked_public_demo_secret_never_leak"
     transport = httpx.MockTransport(lambda req: httpx.Response(500, json={"error": {"message": "provider unavailable"}}))

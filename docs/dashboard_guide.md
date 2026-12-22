@@ -103,3 +103,11 @@ npm run dev
 ```
 
 Open `http://localhost:5173`. Production bundle check: `npm run build`.
+
+---
+
+## 9. Restaurant Portal & Judge Demo Access
+
+- **Restaurant Partner Portal (`Restaurant Portal` in sidebar):** Provides an isolated, owner-friendly view of a single restaurant's delivered sales, ad spend, 24-hour click-attributed orders/GMV, weekly trend, Boost campaign summary, and platform-wide causal context.
+- **Judge Demo Access (`Explore Demo Dashboard`):** Calls `POST /api/v1/restaurant/demo-session`, which issues a standard signed `HttpOnly` cookie (`adtruth_restaurant_session`) locked strictly to the synthetic sample restaurant `RAHM001`.
+- **Read-Only Isolation:** Demo and standard restaurant sessions are strictly read-only, enforce server-side `WHERE restaurant_id = ?` scoping from the verified cookie, reject conflicting `?restaurant_id=...` parameters with `HTTP 403`, and do not affect AI Analyst sessions.

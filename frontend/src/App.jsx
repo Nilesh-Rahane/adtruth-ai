@@ -10,6 +10,7 @@ import AnomaliesPage from "./pages/AnomaliesPage";
 import AnalystPage from "./pages/AnalystPage";
 import QuestionsPage from "./pages/QuestionsPage";
 import ReportsPage from "./pages/ReportsPage";
+import RestaurantPortalPage from "./pages/RestaurantPortalPage";
 
 const PAGES = {
   overview: OverviewPage,
@@ -20,6 +21,7 @@ const PAGES = {
   analyst: AnalystPage,
   questions: QuestionsPage,
   reports: ReportsPage,
+  restaurant: RestaurantPortalPage,
 };
 
 export default function App() {

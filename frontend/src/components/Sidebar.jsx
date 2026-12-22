@@ -10,6 +10,7 @@ import {
   FileText,
   CheckCircle2,
   X,
+  Store,
 } from "lucide-react";
 
 export const NAV_ITEMS = [
@@ -21,6 +22,7 @@ export const NAV_ITEMS = [
   { id: "analyst", label: "AI Analyst", icon: Bot },
   { id: "questions", label: "Business Questions", icon: HelpCircle },
   { id: "reports", label: "Reports", icon: FileText },
+  { id: "restaurant", label: "Restaurant Portal", icon: Store },
 ];
 
 export default function Sidebar({ activePage, onSelect, apiStatus, mobileOpen, onClose }) {

@@ -14,9 +14,10 @@ from app.api.analytics import router as analytics_router
 from app.api.analyst import router as analyst_router
 from app.api.ask_compat import router as ask_compat_router
 from app.api.health import router as health_router
+from app.api.restaurant_portal import router as restaurant_portal_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.core.security import AnalystSessionManager, InMemoryRateLimiter
+from app.core.security import AnalystSessionManager, InMemoryRateLimiter, RestaurantSessionManager
 from app.db.duckdb_manager import DuckDBManager
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_manager = AnalystSessionManager(
         secret=app_settings.session_secret,
         ttl_seconds=app_settings.session_ttl_seconds,
+    )
+    app.state.restaurant_session_manager = RestaurantSessionManager(
+        secret=app_settings.restaurant_session_secret or app_settings.session_secret,
+        ttl_seconds=app_settings.restaurant_session_ttl_seconds,
     )
     app.state.rate_limiter = InMemoryRateLimiter(
         max_requests=app_settings.analyst_rate_limit_requests,
@@ -149,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router, prefix=app_settings.api_v1_prefix)
     app.include_router(analytics_router, prefix=app_settings.api_v1_prefix)
     app.include_router(analyst_router, prefix=app_settings.api_v1_prefix)
+    app.include_router(restaurant_portal_router, prefix=app_settings.api_v1_prefix)
     app.include_router(ask_compat_router, prefix="/api")
     return app
 

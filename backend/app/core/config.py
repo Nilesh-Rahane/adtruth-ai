@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     trusted_proxy_ips: List[str] = Field(default_factory=list)
     enable_hsts: bool = False
 
+    # Restaurant Portal authentication & session settings
+    restaurant_portal_access_code: str = ""
+    restaurant_session_secret: str = ""
+    restaurant_session_ttl_seconds: int = 3600
+
     @field_validator("cors_origins")
     @classmethod
     def validate_cors_origins(cls, v: List[str]) -> List[str]:
@@ -88,6 +93,14 @@ class Settings(BaseSettings):
         if low not in {"lax", "strict", "none"}:
             raise ValueError("session_cookie_samesite must be 'lax', 'strict', or 'none'.")
         return low
+
+    @model_validator(mode="after")
+    def validate_cookie_security(self) -> "Settings":
+        if self.session_cookie_samesite == "none" and not self.resolved_cookie_secure:
+            raise ValueError(
+                "session_cookie_samesite='none' requires Secure cookies (resolved_cookie_secure=True)."
+            )
+        return self
 
     @property
     def is_production(self) -> bool:
