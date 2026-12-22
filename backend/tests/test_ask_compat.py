@@ -160,3 +160,41 @@ def test_existing_v1_analyst_ask_security_unchanged():
     with TestClient(create_app(_settings())) as client:
         res = client.post("/api/v1/analyst/ask", json={"question": "What is incremental ROAS?"})
         assert res.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the total delivered GMV?",
+        "What is delivered GMV?",
+        "What is total GMV?",
+    ],
+)
+def test_post_api_ask_delivered_gmv_variants(question: str):
+    with TestClient(create_app(_settings())) as client:
+        res = client.post("/api/ask", json={"question": question})
+        assert res.status_code == 200
+        data = res.json()
+        assert set(data.keys()) == {"answer", "value", "sql"}
+        assert float(data["value"]) == pytest.approx(440228493.0, rel=1e-6)
+        assert isinstance(data["answer"], str) and len(data["answer"]) > 0
+        assert isinstance(data["sql"], str) and "SELECT" in data["sql"].upper()
+
+
+def test_post_api_ask_gmv_breakdowns_still_route_specifically():
+    with TestClient(create_app(_settings())) as client:
+        r_city = client.post("/api/ask", json={"question": "Which city generates the highest delivered GMV?"})
+        assert r_city.status_code == 200
+        assert r_city.json()["value"] == "Jaipur"
+
+        r_kol = client.post("/api/ask", json={"question": "Which week had the lowest GMV in Kolkata, and by how much did it fall?"})
+        assert r_kol.status_code == 200
+        assert float(r_kol.json()["value"]) == pytest.approx(1498844.0, rel=1e-6)
+
+        r_w21 = client.post("/api/ask", json={"question": "How did all-India GMV change in week 21 compared with week 20?"})
+        assert r_w21.status_code == 200
+        assert float(r_w21.json()["value"]) == pytest.approx(114736.0, rel=1e-6)
+
+        r_camp = client.post("/api/ask", json={"question": "Which campaign had the highest GMV or spend?"})
+        assert r_camp.status_code == 200
+        assert r_camp.json()["value"] == "CMP0161"

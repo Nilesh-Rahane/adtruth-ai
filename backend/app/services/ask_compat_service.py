@@ -359,7 +359,16 @@ class AskCompatService:
             return self._answer_business_question(4)
         if "ad spend" in ql or "total spend" in ql:
             return self._answer_business_question(5)
-        if "total gmv" in ql or ("gmv" in ql and "six months" in ql) or ql == "what is gmv?":
+        if (
+            (
+                "total gmv" in ql
+                or "delivered gmv" in ql
+                or "total delivered gmv" in ql
+                or ("gmv" in ql and "six months" in ql)
+                or re.match(r"^\s*(what\s+is\s+(the\s+)?)?gmv\??\s*$", ql)
+            )
+            and not any(k in ql for k in ("city", "cities", "week", "kolkata", "campaign", "cuisine"))
+        ):
             return self._answer_business_question(1)
 
         # 4. General city or campaign comparisons
