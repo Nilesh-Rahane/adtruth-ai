@@ -50,6 +50,7 @@ def test_all_seven_ai_tools_execute_successfully() -> None:
         "get_incrementality",
         "get_anomalies",
         "get_metric_definition",
+        "execute_read_only_sql",
     }
     assert set(toolkit.tool_names()) == expected_tools
 
@@ -107,7 +108,7 @@ def test_analyst_api_endpoints_and_validation() -> None:
         r_sug = client.get("/api/v1/analyst/suggestions")
         assert r_sug.status_code == 200
         assert len(r_sug.json()["suggestions"]) == 6
-        assert len(r_sug.json()["tools"]) == 7
+        assert len(r_sug.json()["tools"]) == 8
 
         # Unauthenticated /ask is rejected
         r_unauth = client.post(
@@ -180,7 +181,7 @@ def test_groq_mocked_tool_calling_loop_and_sanitization() -> None:
         if len(captured_requests) == 1:
             assert payload["model"] == "openai/gpt-oss-120b"
             assert payload["tool_choice"] == "auto"
-            assert len(payload["tools"]) == 7
+            assert len(payload["tools"]) == 8
             # Include a non-standard `reasoning` field like gpt-oss-120b can emit
             return httpx.Response(
                 200,

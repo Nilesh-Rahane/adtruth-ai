@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.analytics import router as analytics_router
 from app.api.analyst import router as analyst_router
+from app.api.ask_compat import router as ask_compat_router
 from app.api.health import router as health_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router, prefix=app_settings.api_v1_prefix)
     app.include_router(analytics_router, prefix=app_settings.api_v1_prefix)
     app.include_router(analyst_router, prefix=app_settings.api_v1_prefix)
+    app.include_router(ask_compat_router, prefix="/api")
     return app
 
 

@@ -16,6 +16,7 @@ from app.pipeline.cleaning import CITY_ALIAS_MAP
 from app.pipeline.validation import CANONICAL_CITIES
 from app.semantic.loader import load_semantic_layer
 from app.services.analytics_service import AnalyticsService
+from app.services.sql_guard import SQLValidationError, execute_guarded_sql
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,19 @@ class MetricDefinitionArgs(BaseModel):
         return v.strip().lower()
 
 
+class ExecuteReadOnlySqlArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sql: str = Field(
+        ...,
+        min_length=1,
+        max_length=4000,
+        description="Single read-only DuckDB SELECT or WITH ... SELECT query using approved clean.* or analytics.* tables.",
+    )
+    chart_title: Optional[str] = Field(default=None, max_length=120)
+    chart_x: Optional[str] = Field(default=None, max_length=64)
+    chart_y: Optional[str] = Field(default=None, max_length=64)
+
+
 class ToolExecutionError(Exception):
     """Raised when tool lookup or argument validation fails."""
 
@@ -102,6 +116,7 @@ class AnalystToolkit:
             "get_incrementality": EmptyArgs,
             "get_anomalies": EmptyArgs,
             "get_metric_definition": MetricDefinitionArgs,
+            "execute_read_only_sql": ExecuteReadOnlySqlArgs,
         }
         self._handlers: Dict[str, Callable[[BaseModel], Dict[str, Any]]] = {
             "get_overview": self._get_overview,
@@ -111,6 +126,7 @@ class AnalystToolkit:
             "get_incrementality": self._get_incrementality,
             "get_anomalies": self._get_anomalies,
             "get_metric_definition": self._get_metric_definition,
+            "execute_read_only_sql": self._execute_read_only_sql,
         }
 
     def tool_names(self) -> List[str]:
@@ -126,6 +142,7 @@ class AnalystToolkit:
             "get_incrementality": "Fetch Callaway & Sant'Anna DiD estimates, CIs, event study, pre-trends, wave/city results, and robustness checks.",
             "get_anomalies": "Fetch data audit anomalies, validation gate summary, and Kolkata week 21 UPI outage sensitivity.",
             "get_metric_definition": "Fetch the official YAML semantic definition, formula, filters, and limitations for a named metric.",
+            "execute_read_only_sql": "Execute a single validated read-only DuckDB SELECT (or WITH...SELECT) query against approved clean.* and analytics.* tables (max 200 rows) for ad-hoc analytical slicing, joins, or groupings.",
         }
         specs: List[Dict[str, Any]] = []
         for name, model in self._schemas.items():
@@ -297,3 +314,17 @@ class AnalystToolkit:
             "known_limitations": spec["known_limitations"],
             "sql": spec.get("sql"),
         }
+
+    def _execute_read_only_sql(self, args: BaseModel) -> Dict[str, Any]:
+        assert isinstance(args, ExecuteReadOnlySqlArgs)
+        try:
+            res = execute_guarded_sql(self.analytics.db_manager, args.sql)
+        except SQLValidationError as exc:
+            raise ToolExecutionError(str(exc)) from exc
+        if args.chart_title and args.chart_x and args.chart_y:
+            res["chart_hint"] = {
+                "title": args.chart_title,
+                "xKey": args.chart_x,
+                "yKey": args.chart_y,
+            }
+        return res

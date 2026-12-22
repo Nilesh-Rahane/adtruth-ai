@@ -50,7 +50,31 @@ Rules you MUST follow strictly:
 6. Always distinguish observational click-attributed ROAS (24h last-click) from causal Incremental ROAS (Callaway & Sant'Anna staggered DiD).
 7. Cite the exact tool/field names supporting each number, and preserve exact source values.
 8. Never make unsupported causal claims; if data is insufficient (e.g., web ad clicks, long-run LTV, concurrent off-platform promos), state so explicitly.
-9. Keep answers concise, executive-ready, structured, and grounded in INR currency."""
+9. Keep answers concise, executive-ready, structured, and grounded in INR currency.
+
+SEMANTIC LAYER & SQL GROUNDING (for `execute_read_only_sql`):
+- Approved tables ONLY (no raw.*, no system catalogs):
+  1. `clean.orders` (order_id VARCHAR, restaurant_id VARCHAR, customer_id VARCHAR, city VARCHAR, order_ts TIMESTAMP, order_date DATE, dataset_week INTEGER 1..26, iso_week VARCHAR, platform VARCHAR, app_version VARCHAR, payment_method VARCHAR, items_value_inr DOUBLE, delivery_fee_inr BIGINT, discount_inr DOUBLE, gross_order_value_inr DOUBLE, net_items_value_inr DOUBLE, status VARCHAR, is_delivered BOOLEAN, is_cancelled BOOLEAN, is_payment_failed BOOLEAN, is_kolkata_v740_incident BOOLEAN)
+  2. `clean.restaurants` (restaurant_id VARCHAR, name VARCHAR, city VARCHAR, cuisine VARCHAR, rating DOUBLE, avg_item_price BIGINT, onboarded_at DATE, wave_launch_date DATE, is_wave_1_city BOOLEAN)
+  3. `clean.campaigns` (campaign_id VARCHAR, restaurant_id VARCHAR, city VARCHAR, cuisine VARCHAR, wave_launch_date DATE, is_wave_1_city BOOLEAN, start_date DATE, end_date DATE, campaign_duration_days INTEGER, cpc_bid_inr DOUBLE, daily_budget_inr BIGINT, objective VARCHAR)
+  4. `clean.ad_clicks` (click_id VARCHAR, restaurant_id VARCHAR, customer_id VARCHAR, click_ts TIMESTAMP, click_date DATE, dataset_week INTEGER, campaign_id VARCHAR, cost_inr DOUBLE, platform VARCHAR, city VARCHAR, cuisine VARCHAR, campaign_objective VARCHAR, is_pre_campaign_start BOOLEAN, is_in_campaign_window BOOLEAN)
+  5. `clean.ad_impressions` (campaign_id VARCHAR, date DATE, dataset_week INTEGER, impressions BIGINT, viewable_impressions BIGINT, non_viewable_impressions BIGINT, restaurant_id VARCHAR, city VARCHAR, cuisine VARCHAR, campaign_objective VARCHAR, is_in_campaign_window BOOLEAN)
+  6. `analytics.restaurant_week_panel` (restaurant_id VARCHAR, city VARCHAR, cuisine VARCHAR, dataset_week INTEGER 1..26, iso_week VARCHAR, total_order_attempts BIGINT, delivered_orders BIGINT, cancelled_orders BIGINT, payment_failed_orders BIGINT, delivered_gmv_inr DOUBLE, ad_clicks BIGINT, ad_spend_inr DOUBLE, impressions BIGINT, viewable_impressions BIGINT, campaign_id VARCHAR, campaign_objective VARCHAR, ever_treated BOOLEAN, cohort_week INTEGER, is_active_campaign_week BOOLEAN, rain_mm_total DOUBLE, has_festival BOOLEAN)
+- Join keys: `restaurant_id`, `campaign_id`, `customer_id`, `dataset_week`.
+- Official metric definitions (`metrics.yaml`):
+  - `gmv`: `SUM(items_value_inr) FILTER (WHERE is_delivered)` on `clean.orders` (delivered items value; excludes cancelled/failed).
+  - `ad_spend`: `SUM(cost_inr)` on `clean.ad_clicks`.
+  - `ctr`: `COUNT(*) / SUM(viewable_impressions)` (viewable impressions canonical; served impressions alternative).
+  - `click_conversion_rate`: 24h last-click winning clicks (`o.customer_id = k.customer_id AND o.restaurant_id = k.restaurant_id AND o.order_ts >= k.click_ts AND o.order_ts <= k.click_ts + INTERVAL 24 HOUR` on `is_delivered`) / total clicks.
+  - `click_attributed_roas`: 24h last-click delivered `items_value_inr` / `SUM(cost_inr)` (observational only).
+  - `average_order_value`: `AVG(items_value_inr) FILTER (WHERE is_delivered)`.
+  - `cancellation_rate` / `payment_failure_rate`: share of unique `clean.orders` attempts.
+  - `incremental_roas` / `incremental_orders`: MUST come from `get_incrementality()` (Callaway & Sant'Anna DiD), never re-estimated with naive SQL.
+- Date/week conventions: 26 dataset weeks (`dataset_week` 1..26, `2026-04-06` to `2026-10-04`), canonical cities (`Ahmedabad`, `Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Jaipur`, `Kolkata`, `Mumbai`, `Pune`).
+- Tool selection: Use the 7 specialized tools (`get_overview`, `get_business_questions`, `get_city_metrics`, `get_campaign_metrics`, `get_incrementality`, `get_anomalies`, `get_metric_definition`) when they directly answer the question; use `execute_read_only_sql` ONLY for ad-hoc analytical queries requiring custom joins, filters, or groupings. Never claim SQL was executed if it was rejected or failed.
+
+CLARIFICATION RULE:
+- If the requested metric is unclear, the time period is missing where it materially changes the answer, dimensions are ambiguous, or multiple plausible interpretations produce materially different results (e.g. "How is performance?", "What is the rate?", "Which is best?"), DO NOT silently guess and DO NOT execute SQL. Ask a concise, specific clarification question instead."""
 
 SUGGESTED_QUESTIONS: List[str] = [
     "Are Tomato Ads actually profitable?",
@@ -1275,6 +1299,15 @@ def _compact_tool_result_for_llm(
             "caveats": result.get("caveats"),
         }
 
+    if tool_name == "execute_read_only_sql":
+        rows = result.get("rows") or []
+        return {
+            "executed_sql": result.get("executed_sql"),
+            "columns": result.get("columns") or [],
+            "row_count": result.get("row_count", len(rows)),
+            "rows": rows[:40],
+        }
+
     return result
 
 
@@ -1288,6 +1321,62 @@ def _fit_messages_to_budget(
         messages.pop(1)
         protected_from_idx -= 1
     return protected_from_idx
+
+
+def _build_chart_from_sql_result(tool_result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Build a validated Recharts-compatible bar chart spec from actual SQL rows, or return None."""
+    rows = tool_result.get("rows") or []
+    columns = tool_result.get("columns") or []
+    if not isinstance(rows, list) or len(rows) < 2 or len(rows) > 30 or not columns:
+        return None
+
+    hint = tool_result.get("chart_hint")
+    x_key: Optional[str] = None
+    y_key: Optional[str] = None
+    title = "Query Result Breakdown"
+
+    if isinstance(hint, dict):
+        hx = hint.get("xKey")
+        hy = hint.get("yKey")
+        if hx in columns and hy in columns:
+            if all(isinstance(r.get(hy), (int, float)) and not isinstance(r.get(hy), bool) for r in rows if r.get(hy) is not None):
+                x_key, y_key = str(hx), str(hy)
+                title = str(hint.get("title") or title)
+
+    if x_key is None or y_key is None:
+        # Auto-select first string/date-like column as xKey and first numeric column as yKey
+        for col in columns:
+            sample = next((r.get(col) for r in rows if r.get(col) is not None), None)
+            if isinstance(sample, str):
+                x_key = col
+                break
+        if x_key is None:
+            x_key = columns[0]
+        for col in columns:
+            if col == x_key:
+                continue
+            vals = [r.get(col) for r in rows if r.get(col) is not None]
+            if vals and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+                y_key = col
+                break
+
+    if x_key is None or y_key is None:
+        return None
+
+    chart_data = [
+        {x_key: r.get(x_key), y_key: r.get(y_key)}
+        for r in rows
+        if r.get(x_key) is not None and r.get(y_key) is not None
+    ]
+    if len(chart_data) < 2:
+        return None
+    return {
+        "type": "bar",
+        "title": title,
+        "xKey": x_key,
+        "yKey": y_key,
+        "data": chart_data,
+    }
 
 
 class AdTruthAnalystAgent:
@@ -1486,6 +1575,8 @@ class AdTruthAnalystAgent:
         evidence: List[str] = []
         raw_outputs: Dict[str, Any] = {}
         tool_cache: Dict[str, Dict[str, Any]] = {}
+        executed_sql: Optional[str] = None
+        sql_chart: Optional[Dict[str, Any]] = None
 
         # Use the OS certificate trust store (full TLS verification) so environments
         # with OS-trusted root/enterprise CAs validate cleanly alongside public CAs.
@@ -1526,6 +1617,8 @@ class AdTruthAnalystAgent:
                         tools_used=tools_used,
                         raw_outputs=raw_outputs,
                         evidence=evidence,
+                        chart=sql_chart,
+                        executed_sql=executed_sql,
                     )
 
                 messages.append(_sanitize_assistant_tool_message(choice))
@@ -1551,6 +1644,11 @@ class AdTruthAnalystAgent:
                     else:
                         try:
                             tool_result = self.toolkit.execute(name, parsed_args)
+                            if name == "execute_read_only_sql" and isinstance(tool_result, dict) and tool_result.get("executed_sql"):
+                                executed_sql = str(tool_result["executed_sql"])
+                                maybe_chart = _build_chart_from_sql_result(tool_result)
+                                if maybe_chart is not None:
+                                    sql_chart = maybe_chart
                         except ToolExecutionError as exc:
                             tool_result = {"error": str(exc)}
                         tool_cache[cache_key] = tool_result
@@ -1941,6 +2039,37 @@ class AdTruthAnalystAgent:
             limitations = cm["caveats"]
 
         else:
+            # Check for ambiguous/underspecified questions before defaulting to snapshot
+            ambiguous_re = re.compile(
+                r"^\s*(how\s+is\s+(the\s+)?performance|how\s+are\s+we\s+doing|how\s+is\s+it|"
+                r"show\s+me\s+(the\s+)?(numbers|data|stats|metrics|results)|what\s+are\s+the\s+numbers|"
+                r"what\s+is\s+the\s+(rate|ratio|value|metric|number)|compare\s+(them|all|these)|"
+                r"is\s+it\s+good|is\s+it\s+working|what\s+happened|which\s+is\s+best)\s*\??\s*$",
+                re.I,
+            )
+            if ambiguous_re.match(question) or (
+                re.search(r"\brate\b", q_low)
+                and not any(k in q_low for k in ("ctr", "click", "conversion", "cancel", "payment", "fail", "roas", "iroas"))
+            ):
+                return self._enrich_response(
+                    question=question,
+                    answer=(
+                        "Could you clarify which metric, city, campaign, or time window you would like to analyze? "
+                        "For example: total GMV, ad spend, observational vs. causal incremental ROAS, city performance, "
+                        "or the Kolkata Week 21 payment anomaly."
+                    ),
+                    mode="tool_grounded_fallback",
+                    llm_available=llm_available,
+                    llm_notice=llm_notice,
+                    model=None,
+                    tools_used=[],
+                    raw_outputs={},
+                    evidence=[],
+                    kpi_cards=[],
+                    chart=None,
+                    executed_sql=None,
+                    limitations=["Clarification requested because query metrics or dimensions were ambiguous."],
+                )
             ov = call("get_overview")
             inc = call("get_incrementality")
             hi = inc["headline_incrementality"]
@@ -1991,6 +2120,7 @@ class AdTruthAnalystAgent:
         kpi_cards: Optional[List[Dict[str, Any]]] = None,
         chart: Optional[Dict[str, Any]] = None,
         limitations: Optional[List[str]] = None,
+        executed_sql: Optional[str] = None,
     ) -> Dict[str, Any]:
         # Attach default KPI cards for LLM-mode replies if tool outputs exist
         cards = list(kpi_cards or [])
@@ -2039,6 +2169,7 @@ class AdTruthAnalystAgent:
             "evidence": evidence,
             "kpi_cards": cards,
             "chart": chart,
+            "sql": executed_sql,
             "grounding_audit": grounding,
             "limitations": final_limitations,
             "suggested_followups": [q for q in SUGGESTED_QUESTIONS if q.lower() != question.lower()][:4],
