@@ -9,7 +9,7 @@ import {
   Tooltip,
   Cell,
 } from "recharts";
-import { CheckCircle2, AlertTriangle, ShieldAlert } from "lucide-react";
+import { CheckCircle2, AlertTriangle, ShieldAlert, BellRing, GitCompare } from "lucide-react";
 import { api } from "../api/client";
 import { fmtINR, fmtNum, fmtX } from "../utils/format";
 import {
@@ -21,10 +21,45 @@ import {
   SectionHeader,
 } from "../components/ui";
 
+function fmtSignedINR(value, decimals = 0) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  const n = Number(value);
+  const abs = Math.abs(n);
+  const formatted = new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(abs);
+  if (n > 0) return `+${formatted}`;
+  if (n < 0) return `−${formatted}`;
+  return formatted;
+}
+
+function fmtAlertValue(value, unit) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
+  if (unit === "INR") return fmtINR(value);
+  if (unit === "%" || unit === "pp") return `${Number(value).toFixed(2)}${unit}`;
+  return `${fmtNum(value, 2)}${unit ? ` ${unit}` : ""}`;
+}
+
+const SEVERITY_STYLES = {
+  Critical: "bg-rose-50 text-rose-700 border-rose-200",
+  Warning: "bg-amber-50 text-amber-800 border-amber-200",
+  Info: "bg-blue-50 text-blue-700 border-blue-200",
+};
+
+const METRIC_LABELS = {
+  payment_failure_rate: "Payment Failure Rate",
+  delivered_gmv: "Delivered GMV",
+  conversion_rate: "Conversion Rate",
+};
+
 export default function AnomaliesPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [severityFilter, setSeverityFilter] = useState("All");
 
   const load = async () => {
     setLoading(true);
@@ -202,6 +237,23 @@ export default function AnomaliesPage() {
     },
   ];
 
+  const alertsPayload = data.anomaly_alerts || null;
+  const alertSummary = alertsPayload?.summary || null;
+  const allAlerts = Array.isArray(alertsPayload?.alerts) ? alertsPayload.alerts : [];
+  const filteredAlerts =
+    severityFilter === "All"
+      ? allAlerts
+      : allAlerts.filter((a) => a.severity === severityFilter);
+
+  const w21Decomp = data.week21_gmv_decomposition || null;
+  const w21AllIndia = w21Decomp?.all_india || null;
+  const w21Lmdi = w21AllIndia?.lmdi_decomposition || null;
+  const w21Changes = w21AllIndia?.changes || null;
+  const w21Cities = Array.isArray(w21Decomp?.cities) ? w21Decomp.cities : [];
+  const w21Kolkata = w21Decomp?.kolkata_drilldown || null;
+  const w21Recon = w21Decomp?.raw_vs_clean_reconciliation || null;
+  const largestNegCity = w21Decomp?.largest_negative_contributor_city || null;
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -334,6 +386,409 @@ export default function AnomaliesPage() {
             <div className="text-slate-500">ATT +{ks.cs_did_exclude_kolkata_entirely.att_orders.estimate.toFixed(2)} ord/wk</div>
           </div>
         </div>
+      </div>
+
+      <div className="card-surface p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-rose-600 shrink-0" />
+              Automated Anomaly Alerts
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {alertsPayload?.baseline_window_weeks != null
+                ? `Trailing ${fmtNum(alertsPayload.baseline_window_weeks)}-week median baseline across city and platform slices (excluding current week).`
+                : "City and platform anomaly monitoring against trailing completed-week baselines."}
+            </p>
+          </div>
+          {alertSummary && (
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { key: "All", count: alertSummary.total_alerts },
+                { key: "Critical", count: alertSummary.critical_count },
+                { key: "Warning", count: alertSummary.warning_count },
+                { key: "Info", count: alertSummary.info_count },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setSeverityFilter(tab.key)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                    severityFilter === tab.key
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {tab.key} ({fmtNum(tab.count)})
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {!alertSummary ? (
+          <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-3">
+            Automated anomaly alerts are unavailable in this response.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <KpiCard
+                label="Total Alerts"
+                value={fmtNum(alertSummary.total_alerts)}
+                sub="All detected anomalies"
+                badge="Automated"
+                badgeTone="slate"
+              />
+              <KpiCard
+                label="Critical"
+                value={fmtNum(alertSummary.critical_count)}
+                sub="Immediate investigation"
+                badge="Critical"
+                badgeTone="rose"
+              />
+              <KpiCard
+                label="Warning"
+                value={fmtNum(alertSummary.warning_count)}
+                sub="Material deviation"
+                badge="Warning"
+                badgeTone="amber"
+              />
+              <KpiCard
+                label="Info"
+                value={fmtNum(alertSummary.info_count)}
+                sub="Positive spike / surge"
+                badge="Info"
+                badgeTone="blue"
+              />
+            </div>
+
+            {filteredAlerts.length === 0 ? (
+              <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-3">
+                No anomaly alerts match the selected severity filter.
+              </p>
+            ) : (
+              <div className="space-y-2.5 max-h-[32rem] overflow-y-auto pr-1">
+                {filteredAlerts.map((alert) => {
+                  const sevClass =
+                    SEVERITY_STYLES[alert.severity] ||
+                    "bg-slate-50 text-slate-700 border-slate-200";
+                  return (
+                    <div
+                      key={alert.id}
+                      className="border border-slate-200 rounded-lg p-3.5 bg-slate-50/60 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-semibold border ${sevClass}`}
+                          >
+                            {alert.severity}
+                          </span>
+                          <span className="font-semibold text-slate-900">
+                            {alert.city}
+                            {alert.platform ? ` · ${alert.platform}` : " · All platforms"}
+                          </span>
+                          <span className="text-slate-500">
+                            W{alert.dataset_week} ({alert.iso_week}) · {alert.period_date}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded px-2 py-0.5">
+                          {METRIC_LABELS[alert.metric] || alert.metric}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
+                        <span>
+                          Observed:{" "}
+                          <strong className="text-slate-900">
+                            {fmtAlertValue(alert.observed_value, alert.unit)}
+                          </strong>
+                        </span>
+                        <span>
+                          Baseline:{" "}
+                          <strong className="text-slate-900">
+                            {fmtAlertValue(alert.baseline_value, alert.unit)}
+                          </strong>
+                        </span>
+                        <span>
+                          Deviation:{" "}
+                          <strong className="text-slate-900">
+                            {alert.deviation > 0 ? "+" : ""}
+                            {fmtAlertValue(alert.deviation, alert.unit)}
+                          </strong>
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">{alert.reason}</p>
+                      {alert.recommended_investigation && (
+                        <p className="text-[11px] text-slate-500">
+                          <strong className="text-slate-700">Recommended check:</strong>{" "}
+                          {alert.recommended_investigation}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="card-surface p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <GitCompare className="w-4 h-4 text-blue-600 shrink-0" />
+              Week-21 LMDI GMV Decomposition (Week 20 vs Week 21)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {w21Decomp?.methodology ||
+                "Logarithmic Mean Divisia Index (LMDI) decomposition of GMV = Sessions × Conversion × AOV."}
+            </p>
+          </div>
+          {largestNegCity && (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 self-start sm:self-auto">
+              Largest Negative City: {largestNegCity}
+            </span>
+          )}
+        </div>
+
+        {!w21Lmdi || !w21Changes ? (
+          <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-3">
+            Week-21 LMDI GMV decomposition is unavailable in this response.
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-slate-700 bg-blue-50/70 border border-blue-200 rounded-lg px-3 py-2">
+              LMDI contributions sum <strong>exactly</strong> to the observed Week 20 → Week 21
+              delivered GMV change: Traffic + Conversion + AOV ={" "}
+              <strong className="font-mono">
+                {fmtSignedINR(w21Lmdi.reconciled_sum_inr, 2)}
+              </strong>{" "}
+              (residual:{" "}
+              <strong className="font-mono">
+                {fmtSignedINR(w21Lmdi.reconciliation_residual_inr, 2)}
+              </strong>
+              ).
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+              <KpiCard
+                label="All-India GMV Change"
+                value={fmtSignedINR(w21Changes.delivered_gmv_delta_inr, 0)}
+                sub={`${w21Changes.delivered_gmv_pct >= 0 ? "+" : ""}${Number(
+                  w21Changes.delivered_gmv_pct
+                ).toFixed(2)}% (W20 → W21)`}
+                badge="Observed"
+                badgeTone="blue"
+              />
+              <KpiCard
+                label="Traffic Contribution"
+                value={fmtSignedINR(w21Lmdi.traffic_contribution_inr, 2)}
+                sub={`Sessions ${w21Changes.sessions_delta >= 0 ? "+" : ""}${fmtNum(
+                  w21Changes.sessions_delta
+                )}`}
+                badge="LMDI"
+                badgeTone="teal"
+              />
+              <KpiCard
+                label="Conversion Contribution"
+                value={fmtSignedINR(w21Lmdi.conversion_contribution_inr, 2)}
+                sub={`CVR ${Number(w21Changes.conversion_rate_delta_pp).toFixed(2)} pp`}
+                badge="LMDI"
+                badgeTone="rose"
+              />
+              <KpiCard
+                label="AOV Contribution"
+                value={fmtSignedINR(w21Lmdi.aov_contribution_inr, 2)}
+                sub={`AOV ${fmtSignedINR(w21Changes.delivered_aov_delta_inr, 2)}`}
+                badge="LMDI"
+                badgeTone="slate"
+              />
+              <KpiCard
+                label="Reconciliation Residual"
+                value={fmtSignedINR(w21Lmdi.reconciliation_residual_inr, 2)}
+                sub={`Exact sum ${fmtSignedINR(w21Lmdi.reconciled_sum_inr, 2)}`}
+                badge="Exact Identity"
+                badgeTone="teal"
+              />
+            </div>
+
+            {w21Cities.length > 0 && (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="bg-slate-50 text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-semibold">City</th>
+                      <th className="px-3 py-2 text-right font-semibold">W20 GMV</th>
+                      <th className="px-3 py-2 text-right font-semibold">W21 GMV</th>
+                      <th className="px-3 py-2 text-right font-semibold">GMV Δ</th>
+                      <th className="px-3 py-2 text-right font-semibold">Traffic</th>
+                      <th className="px-3 py-2 text-right font-semibold">Conversion</th>
+                      <th className="px-3 py-2 text-right font-semibold">AOV</th>
+                      <th className="px-3 py-2 text-right font-semibold">Fail % (W20→W21)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {w21Cities.map((row) => {
+                      const isKolkata = row.city === largestNegCity;
+                      return (
+                        <tr
+                          key={row.city}
+                          className={isKolkata ? "bg-rose-50/60 font-medium" : "hover:bg-slate-50"}
+                        >
+                          <td className="px-3 py-2 text-slate-900 whitespace-nowrap">
+                            {row.city}
+                            {isKolkata && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-700">
+                                Largest Drop
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700">
+                            {fmtINR(row.week20?.delivered_gmv_inr)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700">
+                            {fmtINR(row.week21?.delivered_gmv_inr)}
+                          </td>
+                          <td
+                            className={`px-3 py-2 text-right font-mono ${
+                              row.changes?.delivered_gmv_delta_inr < 0
+                                ? "text-rose-700"
+                                : "text-teal-700"
+                            }`}
+                          >
+                            {fmtSignedINR(row.changes?.delivered_gmv_delta_inr, 0)} (
+                            {Number(row.changes?.delivered_gmv_pct).toFixed(2)}%)
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700">
+                            {fmtSignedINR(row.lmdi_decomposition?.traffic_contribution_inr, 2)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700">
+                            {fmtSignedINR(row.lmdi_decomposition?.conversion_contribution_inr, 2)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700">
+                            {fmtSignedINR(row.lmdi_decomposition?.aov_contribution_inr, 2)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-slate-700 whitespace-nowrap">
+                            {Number(row.payment_failure_rate_w20_pct).toFixed(2)}% →{" "}
+                            {Number(row.payment_failure_rate_w21_pct).toFixed(2)}%
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {w21Kolkata && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="border border-slate-200 rounded-lg p-3.5 space-y-2">
+                  <h4 className="text-xs font-semibold text-slate-900">
+                    Kolkata Drill-Down by Platform (W20 vs W21)
+                  </h4>
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-200 text-xs">
+                      <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="px-2 py-1.5 text-left font-semibold">Platform</th>
+                          <th className="px-2 py-1.5 text-right font-semibold">W20→W21 Sess.</th>
+                          <th className="px-2 py-1.5 text-right font-semibold">GMV Δ</th>
+                          <th className="px-2 py-1.5 text-right font-semibold">Fail %</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(w21Kolkata.by_platform || []).map((p) => (
+                          <tr key={p.platform}>
+                            <td className="px-2 py-1.5 font-medium text-slate-900 capitalize">
+                              {p.platform}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-slate-700">
+                              {fmtNum(p.w20_sessions)} → {fmtNum(p.w21_sessions)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-rose-700">
+                              {fmtSignedINR(p.gmv_delta_inr, 0)}
+                            </td>
+                            <td className="px-2 py-1.5 text-right font-mono text-slate-700">
+                              {Number(p.w20_payment_fail_pct).toFixed(2)}% →{" "}
+                              {Number(p.w21_payment_fail_pct).toFixed(2)}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {w21Kolkata.correlation_vs_causation && (
+                    <p className="text-[11px] text-slate-600 leading-relaxed pt-1">
+                      {w21Kolkata.correlation_vs_causation}
+                    </p>
+                  )}
+                </div>
+
+                <div className="border border-slate-200 rounded-lg p-3.5 space-y-2">
+                  <h4 className="text-xs font-semibold text-slate-900">
+                    Kolkata W21 Android Version × Payment Method & Raw vs Clean Reconciliation
+                  </h4>
+                  <div className="overflow-x-auto max-h-48 overflow-y-auto">
+                    <table className="min-w-full divide-y divide-slate-200 text-xs">
+                      <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="px-2 py-1.5 text-left font-semibold">Version</th>
+                          <th className="px-2 py-1.5 text-left font-semibold">Method</th>
+                          <th className="px-2 py-1.5 text-right font-semibold">Failed / Att.</th>
+                          <th className="px-2 py-1.5 text-right font-semibold">Fail %</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(w21Kolkata.week21_android_version_by_payment || []).map((r) => {
+                          const isOutage =
+                            r.app_version === "7.4.0" &&
+                            String(r.payment_method).toUpperCase() === "UPI";
+                          return (
+                            <tr
+                              key={`${r.app_version}-${r.payment_method}`}
+                              className={isOutage ? "bg-rose-50 font-semibold text-rose-800" : ""}
+                            >
+                              <td className="px-2 py-1 font-mono">{r.app_version}</td>
+                              <td className="px-2 py-1">{r.payment_method}</td>
+                              <td className="px-2 py-1 text-right font-mono">
+                                {fmtNum(r.payment_failed)} / {fmtNum(r.attempts)}
+                              </td>
+                              <td className="px-2 py-1 text-right font-mono">
+                                {Number(r.failure_rate_pct).toFixed(2)}%
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {w21Recon && (
+                    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2.5 py-2">
+                      <strong>Raw vs Clean GMV Change:</strong> Raw{" "}
+                      <code className="font-mono">
+                        {fmtSignedINR(w21Recon.raw_gmv_change_inr, 0)}
+                      </code>{" "}
+                      vs Clean{" "}
+                      <code className="font-mono">
+                        {fmtSignedINR(w21Recon.clean_gmv_change_inr, 0)}
+                      </code>{" "}
+                      (difference:{" "}
+                      <code className="font-mono">
+                        {fmtINR(w21Recon.reconciliation_difference_inr)}
+                      </code>{" "}
+                      from deduplicating{" "}
+                      {fmtNum(w21Recon.kolkata_week20?.rejected_duplicate_delivered_orders)} W20 vs{" "}
+                      {fmtNum(w21Recon.kolkata_week21?.rejected_duplicate_delivered_orders)} W21
+                      duplicate delivered rows).
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       <CaveatBanner items={data.caveats} />
