@@ -12,6 +12,7 @@ import duckdb
 from app.core.config import Settings
 from app.db.duckdb_manager import DuckDBManager
 from app.semantic.loader import evaluate_all_metrics, load_semantic_layer
+from app.services.week21_decomposition import compute_week21_gmv_decomposition
 
 logger = logging.getLogger(__name__)
 
@@ -404,6 +405,8 @@ class AnalyticsService:
             raise FileNotFoundError(
                 "Required anomaly audit artifacts not found in profiles_dir."
             )
+        with self.db_manager.connect(read_only=True) as conn:
+            week21_decomp = compute_week21_gmv_decomposition(conn)
         return {
             "audit_findings": audit.get("findings"),
             "validation_summary": {
@@ -413,6 +416,7 @@ class AnalyticsService:
                 "fail_count": validation["fail_count"],
             },
             "kolkata_causal_sensitivity": causal.get("kolkata_sensitivity"),
+            "week21_gmv_decomposition": week21_decomp,
             "caveats": [
                 "All source CSV anomalies are preserved in `raw.*` and flagged (not silently deleted) in `clean.*`, except reconciled duplicate `order_id` rows archived in `clean.orders_rejected_duplicates`.",
                 "Kolkata Android 7.4.0 UPI failure outage occurred in dataset week 21 (ISO 2026-W35, Aug 24-29 2026).",
