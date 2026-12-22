@@ -30,15 +30,19 @@ def test_react_build_assets_backend_url_and_no_secrets() -> None:
     )
 
     found_prod_backend = False
+    found_handshake = False
     for js_file in js_files:
         content = js_file.read_text(encoding="utf-8", errors="ignore")
         if "https://adtruth-ai.onrender.com" in content:
             found_prod_backend = True
+        if "streamlit:componentReady" in content and "streamlit:setFrameHeight" in content:
+            found_handshake = True
         assert "localhost:8000" not in content
         assert "127.0.0.1:8000" not in content
         assert not secret_pattern.search(content), f"Unexpected secret pattern in {js_file.name}"
 
     assert found_prod_backend, "Production Render backend URL must be embedded in react_build JS"
+    assert found_handshake, "Streamlit componentReady & setFrameHeight handshake must be embedded in react_build JS"
 
 
 def test_streamlit_app_renders_declared_react_component_without_exception() -> None:
