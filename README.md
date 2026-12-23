@@ -1,205 +1,397 @@
 # AdTruth AI — Restaurant Advertising Incrementality Platform
 
-AdTruth AI is an end-to-end analytics, causal inference, and grounded AI analyst platform designed to answer a core marketplace question: **do Tomato Ads (Boost) generate genuinely incremental restaurant orders and GMV, or does observational attribution take credit for organic demand?**
+**A data-driven analytics, causal inference, and grounded AI platform for evaluating the true incremental impact of Tomato Ads (Boost).**
+
+[![Backend](https://img.shields.io/badge/Backend-FastAPI-009688)](https://fastapi.tiangolo.com/)
+[![Frontend](https://img.shields.io/badge/Frontend-React%20%2B%20Vite-61DAFB)](https://react.dev/)
+[![Database](https://img.shields.io/badge/Database-DuckDB-yellow)](https://duckdb.org/)
+[![AI](https://img.shields.io/badge/AI-Grounded%20Analyst-purple)](https://platform.openai.com/docs/)
 
 ---
 
-## Problem Statement & Why Last-Click ROAS Misleads
+## Live Applications
 
-Sales reporting claims Boost delivers roughly **3x ROAS** (independently reproduced in `clean.orders` + `clean.ad_clicks` as **3.12x** under 24-hour last-click attribution). However, last-click ROAS conflates **correlation** with **causation** for three reasons:
+| Component | Link |
+|---|---|
+| Main Dashboard | https://adtruth-ai-web.vercel.app/ |
+| Streamlit Dashboard | https://adtruth-ai-8sjsgxfknpbqymwkz5wytk.streamlit.app/ |
+| Backend API | https://adtruth-ai.onrender.com |
+| API Health Check | https://adtruth-ai.onrender.com/api/v1/health |
+| GitHub Repository | https://github.com/Nilesh-Rahane/adtruth-ai |
 
-1. **Positive Self-Selection:** Restaurants that purchased Boost were already **+0.333 stars higher rated** (`4.197` vs. `3.864`, SMD = `1.083`, *p* < 0.0001) and **+24.0% larger** in pre-launch weekly orders (`30.24` vs. `24.38`, SMD = `0.340`) than non-adopters during pre-launch Weeks 1–8.
-2. **Organic & Repeat-Buyer Capture:** 24-hour last-click attribution credits an ad whenever a loyal diner clicks a Boost placement before placing an order they would likely have placed anyway.
-3. **Confounding Shocks:** Staggered rollout waves (June 1 and July 27, 2026), monsoon weather, regional festivals, and a Kolkata-only **Android `7.4.0` UPI payment outage** in Dataset Week 21 (`2026-W35`) distort naive before/after comparisons.
-
----
-
-## AdTruth AI Solution & Key Differentiators
-
-- **Immutable Raw vs. Reconciled Clean Lakehouse:** Preserves raw CSVs verbatim in DuckDB `raw.*` tables while building deduplicated, canonicalized `clean.*` and `analytics.restaurant_week_panel` (`28,080` balanced restaurant-weeks) with **30 PASS, 3 WARN, 0 FAIL** automated validation checks.
-- **Centralized Semantic Layer (`metrics.yaml`):** Single source of truth resolving revenue bases (`items_value_inr`), viewable vs. served impressions, and 24-hour last-click vs. causal DiD definitions.
-- **Within-City Staggered DiD Engine:** Implements a custom Callaway & Sant'Anna (2021)-style group-time `ATT(g, t)` estimator stratified strictly within-city against never-treated controls (`n = 669`), paired with 400-draw Bayesian restaurant-cluster bootstrap CIs, pre-trend Wald tests, IPW, 1:1 PSM, TWFE OLS, and Kolkata outage sensitivity checks.
-- **Anti-Hallucination AI Analyst:** OpenAI-compatible tool-calling agent (`7` Pydantic-validated read-only analytics tools, zero arbitrary SQL) guarded by a **row-specific statistical grounding auditor** and deterministic fallback when no LLM API key is configured or the provider is unavailable.
-- **Transparent Decision Dashboard:** 8 interactive views distinguishing **Filtered View** vs. **Full Panel** metrics, **Raw Orders · Pre-Deduplication** vs. **clean.orders** series, and per-message LLM/grounding status badges.
+AdTruth AI provides interactive advertising analytics, causal measurement, anomaly detection, business intelligence, and budget optimization through its deployed dashboards.
 
 ---
 
-## Headline Results (Dataset: `2026-04-06` to `2026-10-04`)
+## 1. Problem Statement
 
-Across `1.65M` raw rows, `9` canonical cities, and `1,080` restaurants (`411` Boost-treated across 6 staggered cohorts; `669` never-treated controls):
+Do Tomato Ads (Boost) generate genuinely incremental restaurant orders and GMV, or does observational attribution take credit for organic demand?
 
-| Metric | Value | 95% CI / Context |
+Traditional 24-hour last-click attribution reports approximately 3x ROAS. However, attributed revenue does not necessarily represent revenue caused by advertising.
+
+Three major factors can distort observational ROAS:
+
+### Positive Self-Selection
+Restaurants purchasing Boost were already performing differently before advertising:
+- Average rating: 4.197 vs. 3.864.
+- Standardized mean difference (SMD): 1.083.
+- Pre-launch weekly orders: 30.24 vs. 24.38.
+- Pre-launch order difference: +24.0%.
+
+### Organic and Repeat-Buyer Capture
+A loyal customer may click a Boost placement before placing an order they would have made anyway. Last-click attribution can credit the advertisement for that organic demand.
+
+### Confounding Events
+Staggered campaign rollout, monsoon weather, regional festivals, and the Kolkata Android 7.4.0 UPI payment outage can distort naive before-and-after comparisons.
+
+AdTruth AI addresses these problems using a structured analytics pipeline and within-city causal inference.
+
+---
+
+## 2. Solution Overview
+
+AdTruth AI combines:
+
+- Immutable raw and reconciled clean data layers.
+- A centralized semantic metrics layer.
+- Staggered Difference-in-Differences causal analysis.
+- Robustness and sensitivity analysis.
+- A grounded AI Analyst with read-only analytics tools.
+- Interactive dashboards for business decision-making.
+- A budget-conserving advertising budget optimizer.
+
+### Key Differentiators
+
+**Data Integrity:** Raw CSVs are preserved verbatim in DuckDB `raw.*` tables, while canonicalized and deduplicated datasets are maintained in `clean.*` and analytics schemas.
+
+**Causal Measurement:** A within-city staggered DiD engine estimates incremental impact against never-treated controls.
+
+**Statistical Transparency:** Confidence intervals, pre-trend tests, treatment heterogeneity, and sensitivity checks are included.
+
+**Grounded AI:** The AI Analyst uses validated read-only tools instead of arbitrary SQL execution.
+
+**Budget Optimization:** Advertising spend recommendations are based on observational 24-hour attributed ROAS, subject to sample-size, budget-cap, and Kolkata outage guardrails.
+
+---
+
+## 3. Dataset and Data Quality
+
+**Dataset period:** 6 April 2026 – 4 October 2026.
+
+| Dataset characteristic | Value |
+|---|---:|
+| Raw rows | 1.65 million |
+| Canonical cities | 9 |
+| Restaurants | 1,080 |
+| Boost-treated restaurants | 411 |
+| Never-treated controls | 669 |
+| Complete restaurant-weeks | 28,080 |
+| Weekly observation period | 26 weeks |
+| Automated validation | 30 PASS, 3 WARN, 0 FAIL |
+
+### Reconciliation and Audit Decisions
+
+- 1,200 duplicate order ID groups reconciled deterministically.
+- 813,135 raw orders reconciled into 811,935 clean orders, with 1,200 duplicate groups preserved in the rejected-duplicates audit table.
+- Missing customer IDs and legacy city aliases explicitly flagged or standardized.
+- Pre-campaign clicks and impressions preserved with explicit flags.
+- Kolkata Week 21 payment outage events retained and analyzed through sensitivity checks.
+
+Anomalies are preserved and documented rather than silently discarded.
+
+---
+
+## 4. Headline Analytical Results
+
+| Metric | Result | Interpretation |
 |---|---:|---|
-| **Delivered GMV** (`clean.orders`) | **₹440,228,493.00** | `766,975` unique delivered orders (`items_value_inr`) |
-| **Total Ad Spend** (`clean.ad_clicks`) | **₹7,774,394.02** | `804,876` clicks (`₹7,773,625.43` in evaluated active cells) |
-| **Click-Attributed ROAS (24h)** | **3.12x** (`3.1243x`) | *Observational, non-causal* (overstates causal iROAS by `3.13x`) |
-| **Causal Incremental ROAS (CS-DiD)** | **0.9973x** (~`1.00x`) | **95% CI: `[0.7559x, 1.2745x]`** (*within-city staggered DiD*) |
-| **Incremental Orders** | **+13,501** (`13,500.54`) | **95% CI: `[+10,667, +16,482]`**, *p* < 0.0001 (`+11.49%` lift) |
-| **Incremental GMV** | **+₹77.52 lakh** (`₹7,752,443.79`) | **95% CI: `[₹58.76 lakh, ₹99.08 lakh]`** |
-| **Cost per Incremental Order** | **₹575.80** | Nearly equal to AOV (**₹573.98**) |
-| **Kolkata Week 21 Anomaly** | **−₹396,176 (−20.91%)** (`clean`) | Android `7.4.0` UPI regression (`64.44%` raw / `64.47%` clean fail rate) |
+| Delivered GMV | ₹44.02 crore | Clean delivered orders |
+| Unique delivered orders | 766,975 | Observed orders |
+| Total ad spend | ₹77.74 lakh | Clean ad-click data |
+| Click-attributed ROAS | 3.1243x | Observational |
+| Causal incremental ROAS | 0.9973x | Staggered DiD |
+| Incremental orders | +13,500.54 | Estimated treatment effect |
+| Incremental GMV | ₹77.52 lakh | Estimated incremental GMV |
+| Cost per incremental order | ₹575.80 | Estimated |
+| Average order value | ₹573.98 | Observed |
 
-> **Key Business Verdict:** Boost generates statistically significant incremental demand (`+13,501` orders), but the **0.9973x** Incremental ROAS point estimate sits near gross GMV break-even and its **95% CI (`0.7559x–1.2745x`) includes `1.0x`**. Profitability above break-even is **not** statistically established, and net restaurant margin after food cost, packaging, and commissions is likely negative at current CPC prices unless offset by unmeasured long-run repeat LTV.
+### Causal Confidence Interval
+
+**Incremental ROAS:**
+
+0.9973x
+
+**95% Confidence Interval:**
+
+0.7559x – 1.2745x
+
+**Key Business Verdict**
+
+Boost generates statistically significant incremental demand, with an estimated increase of approximately 13,501 orders.
+
+However, the 0.9973x Incremental ROAS point estimate is close to gross GMV break-even, and its 95% confidence interval includes 1.0x.
+
+Therefore, profitability above break-even is not statistically established. Net restaurant margins may be negative after food costs, packaging, and commissions.
+
+These estimates do not guarantee future incremental returns.
 
 ---
 
-## Technology Stack
+## 5. Dashboard Capabilities
+
+AdTruth AI includes 10 dashboard pages.
+
+| Dashboard | Capabilities |
+|---|---|
+| Overview | Filterable KPIs, performance summaries, and charts |
+| Incrementality | Causal DiD metrics, event study, confidence intervals, and robustness analysis |
+| Campaign Analytics | Campaign-level performance and objective breakdown |
+| City Performance | Nine-city performance and causal comparison |
+| Anomaly Detective | Data-quality validation and anomaly investigation |
+| Budget Optimizer | Budget-conserving advertising spend reallocation |
+| AI Analyst | Conversational analytics with grounded responses |
+| Business Questions | Searchable catalog of 15 verified business questions |
+| Reports | In-app reader for analytical reports |
+| Restaurant Portal | Restaurant-facing demo experience |
+
+### Data-Driven Budget Optimizer
+
+The Budget Optimizer recommends advertising budget reallocations using historical 24-hour click-attributed ROAS.
+
+**Key capabilities:**
+- City, campaign, and cuisine-level grouping.
+- Adjustable maximum budget shift.
+- Budget-conserving recommendations.
+- Increase, Decrease, and Hold classifications.
+- Minimum sample-size requirements.
+- Campaign budget-cap protection.
+- Kolkata outage guardrail.
+- Observational ROAS and causal iROAS shown separately.
+
+**Production example — City grouping:**
+
+| Metric | Result |
+|---|---:|
+| Current spend | ₹77.74 lakh |
+| Recommended spend | ₹77.74 lakh |
+| Reallocatable pool | ₹4.27 lakh |
+| Increase | 3 cities |
+| Decrease | 2 cities |
+| Hold | 4 cities |
+| Insufficient evidence | 0 |
+
+Total recommended spend equals total current spend.
+
+**Important:** Historical attributed ROAS is observational and must not be interpreted as incremental causal return. Budget recommendations are directional and do not guarantee incremental revenue.
+
+---
+
+## 6. Causal Inference Methodology
+
+The platform implements a custom Callaway & Sant'Anna (2021)-style group-time ATT(g,t) estimator.
+
+### Methodology Components
+
+- Within-city staggered Difference-in-Differences.
+- Never-treated control group.
+- Restaurant-cluster bootstrap confidence intervals.
+- Pre-treatment trend and Wald tests.
+- Inverse Probability Weighting (IPW).
+- 1:1 Propensity Score Matching (PSM).
+- Two-Way Fixed Effects (TWFE) OLS.
+- Kolkata outage sensitivity analysis.
+
+Causal estimates are reported at platform and city levels. Campaign-level and cuisine-level causal iROAS are not inferred.
+
+---
+
+## 7. AI Analyst and Statistical Grounding
+
+The AI Analyst provides conversational access to verified analytics.
+
+### Seven Read-Only Tools
+
+1. `get_overview`
+2. `get_business_questions`
+3. `get_city_metrics`
+4. `get_campaign_metrics`
+5. `get_incrementality`
+6. `get_anomalies`
+7. `get_metric_definition`
+
+### Grounding and Security
+
+- Pydantic-validated tool inputs.
+- No arbitrary SQL execution.
+- Row-specific statistical grounding auditor.
+- Exact estimate and confidence-interval matching.
+- Deterministic fallback when the LLM provider is unavailable.
+- No API keys exposed to the frontend.
+- Signed HttpOnly sessions.
+- CSRF Origin/Referer validation.
+- Rate limiting and request/history bounds.
+
+The AI Analyst distinguishes live LLM responses from deterministic fallback responses.
+
+---
+
+## 8. Technology Stack
 
 | Layer | Technologies |
 |---|---|
-| **Storage & SQL Engine** | DuckDB (`1.1+`), immutable `raw` / `clean` / `analytics` schemas, YAML semantic layer (`PyYAML`) |
-| **Backend & Causal Engine** | Python, FastAPI, Uvicorn, Pydantic v2 (`pydantic-settings`), Pandas, NumPy, SciPy, Statsmodels, Scikit-Learn, HTTPX |
-| **AI Analyst & Grounding** | OpenAI-compatible function calling (Groq `openai/gpt-oss-120b` template via `backend/.env.example`), regex + structured `CIRecord` statistical grounding auditor |
-| **Frontend Dashboard** | React 18, Vite 6, Tailwind CSS 3, Recharts, Lucide React |
-| **Testing** | Pytest (`62` backend tests across 7 modules using `TestClient` and `httpx.MockTransport`), Vite production build (`npm run build`) |
+| Storage and SQL | DuckDB, SQL, YAML |
+| Backend | Python, FastAPI, Uvicorn |
+| Data Processing | Pandas, NumPy, SciPy |
+| Statistical Analysis | Statsmodels, Scikit-Learn |
+| Validation | Pydantic v2 |
+| AI Integration | OpenAI-compatible function calling |
+| Frontend | React 18, Vite 6 |
+| Styling | Tailwind CSS 3 |
+| Charts | Recharts |
+| Icons | Lucide React |
+| Testing | Pytest, HTTPX |
+| Deployment | Render, Vercel, Streamlit Cloud |
 
 ---
 
-## Architecture Overview
+## 9. Architecture Overview
 
-```mermaid
-flowchart LR
-    CSV["Raw CSVs (7 files, 1.65M rows)"] -->|"init_db.py"| RAW["DuckDB: raw.* (Immutable)"]
-    RAW -->|"cleaning.py + validation.py"| CLEAN["DuckDB: clean.* + orders_rejected_duplicates"]
-    RAW -->|"audit.py"| PROFILES["data/profiles/*.json"]
-    CLEAN -->|"panel_builder.py"| PANEL["DuckDB: analytics.restaurant_week_panel (28,080 rows)"]
-    PANEL -->|"causal_engine.py"| PROFILES
-    CLEAN -->|"business_questions.py + metrics.yaml"| PROFILES
+The application follows a layered architecture:
 
-    CLEAN --> API["FastAPI Backend (:8000) /api/v1/*"]
-    PANEL --> API
-    PROFILES --> API
-
-    API -->|"AnalyticsService"| UI["React + Vite Dashboard (:5173)"]
-    API -->|"AnalystToolkit (7 read-only tools)"| AGENT["AdTruthAnalystAgent + Grounding Audit"]
-    AGENT <-->|"OpenAI-compat tool calls (optional)"| LLM["External LLM Provider (e.g., Groq)"]
-    AGENT -->|"Mode + Grounding Badges"| UI
-```
+1. **Raw Data Layer:** Original CSV files preserved in DuckDB.
+2. **Clean Data Layer:** Reconciled, standardized, and validated records.
+3. **Analytics Layer:** Restaurant-week panel, semantic metrics, and causal estimates.
+4. **Backend API:** FastAPI endpoints serving analytics and AI tools.
+5. **Frontend Layer:** React dashboards and Streamlit integration.
+6. **AI Layer:** Grounded read-only analytics assistant.
 
 ---
 
-## Dataset & Data-Quality Pipeline
+## 10. Local Setup and Execution
 
-- **Period & Scope:** 26 complete Monday–Sunday weeks (`2026-04-06` to `2026-10-04`, IST), `9` canonical cities, `1,080` restaurants, `411` Boost campaigns.
-- **Reconciled Anomalies (Preserved & Flagged, Never Silently Dropped):**
-  - `1,200` duplicate `order_id` groups (`1,195` exact + `5` non-identical) reconciled deterministically (`813,135` raw → `811,935` clean orders + `1,200` preserved in `clean.orders_rejected_duplicates`).
-  - `3` of `400` missing `customer_id` orders recovered via duplicate reconciliation; `397` remain `NULL` (`is_missing_customer_id = TRUE`).
-  - `369` legacy city alias rows (`New Delhi`, `Calcutta`, `Bangalore`, `Bombay`) standardized (`367` in `clean.orders`).
-  - `368` pre-campaign-start clicks (`₹3,560.54`) and `271` pre-start impression rows (`1–3` days prior to `campaigns.start_date`), `1` duplicate click burst pair, and Kolkata Week 21 Android `7.4.0` UPI outage events all preserved with explicit flags.
+### Prerequisites
 
----
+- Python 3.11 or compatible project-supported version.
+- Node.js.
+- npm.
+- Git.
 
-## Dashboard Capabilities (8 Views)
+### Backend Setup
 
-1. **Overview:** Filterable KPI summary (`City`, `Objective`, `W1–W26`) and 6 charts with explicit **`Filtered View`** vs. **`Full Panel`** scope pills (including disclosure that *Top Campaigns* ignores week bounds).
-2. **Incrementality:** Headline CS-DiD metrics, Dynamic Event Study (`e = -18..+17`) with 95% CI band, city/wave heterogeneity, Kolkata sensitivity, pre-treatment balance (SMD), and full Robustness Matrix.
-3. **Campaign Analytics:** Filterable ledger across all `411` campaigns with objective breakdown, duration/bid stats, and pre-start click indicators.
-4. **City Performance:** 9-city comparison joining viewable vs. served CTR, payment failure rates, GMV, and within-city causal DiD ATT and iROAS.
-5. **Anomaly Detective:** Validation gate summary (`30 PASS · 3 WARN · 0 FAIL`), Android `7.4.0` payment-method breakdown, Kolkata Weeks 19–23 GMV chart (disclosed as **`Raw Orders · Pre-Deduplication`**), and dynamic Audit Findings Register.
-6. **AI Analyst:** Conversational tool-calling interface showing per-message mode (`AI Analyst · Live LLM` vs. `Deterministic Fallback`), `Grounding Verified` / `Grounding Warning` badges, sanitized `llm_notice` alerts, tool call pills, KPI cards, and charts.
-7. **Business Questions:** Searchable catalog of all `15` verified business questions with filters, caveats, and expandable SQL evidence.
-8. **Reports:** In-app reader for all `7` markdown analytical reports served from `docs/`.
-
----
-
-## AI Analyst & Statistical Grounding
-
-- **7 Read-Only Tools:** `get_overview`, `get_business_questions`, `get_city_metrics`, `get_campaign_metrics`, `get_incrementality`, `get_anomalies`, `get_metric_definition` (all inputs strictly validated with Pydantic `extra="forbid"`).
-- **Row-Specific Grounding Audit:** `audit_statistical_grounding()` in [ai_agent.py](file:///d:/AI_Open/backend/app/services/ai_agent.py) normalizes markdown bold/backticks, `\u202f` spaces, Unicode dashes, and unit suffixes (`x`, `₹`, `%`), then matches every cited CI to its exact `(analysis_key, metric_key, estimate)` record—preventing cross-row CI borrowing (e.g., headline CI borrowed for Kolkata-excluded sensitivity or PSM).
-- **Transparent Degradation:** If `ADTRUTH_LLM_API_KEY` is blank or the provider returns HTTP 401/403/429/5xx or times out, the agent falls back to verified deterministic tool execution without exposing secrets or raw tracebacks.
-
----
-
-## Setup & Local Demo Instructions
-
-### 1. Environment Configuration (`backend/.env.example`)
-
-Copy `backend/.env.example` to `backend/.env` (`ADTRUTH_LLM_API_KEY` is empty by default so the app runs cleanly without external API keys):
-
-| Variable | Template Default (`backend/.env.example`) | Purpose |
-|---|---|---|
-| `ADTRUTH_LLM_PROVIDER` | `openai_compatible` | OpenAI-compatible provider mode |
-| `ADTRUTH_LLM_BASE_URL` | `https://api.groq.com/openai/v1` | Base URL for Groq or other OpenAI-compatible endpoint |
-| `ADTRUTH_LLM_MODEL` | `openai/gpt-oss-120b` | Model identifier sent to provider |
-| `ADTRUTH_LLM_API_KEY` | *(empty)* | Optional API key; leave blank for deterministic tool-grounded mode |
-| `ADTRUTH_LLM_TIMEOUT_SECONDS` | `30` | HTTP client timeout in seconds |
-| `ADTRUTH_ANALYST_AUTH_REQUIRED` | `true` | Requires signed `HttpOnly` session cookie on `POST /api/v1/analyst/ask` |
-| `ADTRUTH_PUBLIC_DEMO_MODE` | `true` | Enables immediate judge access via auto-issued signed `HttpOnly` demo sessions without an access code |
-| `ADTRUTH_ANALYST_ACCESS_CODE` | *(empty)* | Optional operator access code when `ADTRUTH_PUBLIC_DEMO_MODE=false` |
-| `ADTRUTH_JUDGE_DEMO_ACCESS_CODE` | *(empty)* | Optional judge access code when `ADTRUTH_PUBLIC_DEMO_MODE=false` |
-
-### Public Demo Mode & Security Architecture
-
-- **Public Analytics:** All 7 analytical dashboard views (`Overview`, `Incrementality`, `Campaign Analytics`, `City Performance`, `Anomaly Detective`, `Business Questions`, `Reports`) are accessible without authentication.
-- **Immediate Judge Access (`ADTRUTH_PUBLIC_DEMO_MODE=true`):** Opening **AI Analyst** automatically establishes a restricted, signed `HttpOnly` session cookie (`adtruth_analyst_session`) with no login or access code prompt.
-- **Preserved Protections:** `POST /api/v1/analyst/ask` still enforces signed `HttpOnly` session verification, CSRF `Origin`/`Referer` validation, per-client rate limiting, request/history bounds, and the 7-tool read-only allowlist. The backend LLM API key is never exposed to the browser.
-- **Optional Lockdown:** Set `ADTRUTH_PUBLIC_DEMO_MODE=false` with `ADTRUTH_ANALYST_ACCESS_CODE` (or `ADTRUTH_JUDGE_DEMO_ACCESS_CODE`) to require an access code before issuing sessions.
-
-### 2. Backend Setup & Run
-
-```powershell
+```bash
 cd backend
+
 python -m venv .venv
+
+# Windows PowerShell
 .\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
 
+# Configure environment
 Copy-Item .env.example .env
 
-# Run data foundation (if regenerating DuckDB / profiles from raw CSVs)
-python scripts/init_db.py
-python scripts/run_pipeline.py
-python scripts/run_analytics.py
-
-# Start FastAPI server
+# Start backend
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- **Interactive API Docs (Swagger UI):** `http://127.0.0.1:8000/docs`
-- **Health Check:** `http://127.0.0.1:8000/api/v1/health`
+API documentation:
 
-### 3. Frontend Setup & Run
+`http://127.0.0.1:8000/docs`
 
-```powershell
+Health endpoint:
+
+`http://127.0.0.1:8000/api/v1/health`
+
+If regenerating the data foundation from raw CSVs, run the documented database initialization and pipeline scripts in the appropriate order.
+
+### Frontend Setup
+
+```bash
 cd frontend
+
 npm install
+
 npm run dev
 ```
 
-- **Local Dashboard URL:** `http://localhost:5173` (Vite proxies `/api/*` to `http://127.0.0.1:8000`).
-- **Note:** AdTruth AI is configured and verified for local execution; no public cloud deployment is claimed.
+Local dashboard:
 
-### 4. Testing & Build Verification
-
-```powershell
-# Full backend test suite (62 tests across 7 modules; uses mocked HTTP transport for LLM tests)
-cd backend
-.\.venv\Scripts\pytest.exe -v
-
-# Frontend production bundle check
-cd frontend
-npm run build
-```
+`http://localhost:5173`
 
 ---
 
-## Known Limitations
+## 11. Testing and Verification
 
-1. **Non-Randomized Treatment Assignment:** Boost was self-selected by restaurants; causal validity relies on conditional within-city parallel trends and no unobserved time-varying confounders coinciding with campaign start dates.
-2. **Uncertainty Spans Break-Even (`1.0x`):** The 95% CI for Incremental ROAS (`0.7559x–1.2745x`) includes `1.0x`, so profitability above break-even is not statistically established.
-3. **No Net Margin COGS or Long-Run LTV:** Revenue uses pre-discount food `items_value_inr` over 26 weeks; restaurant food cost, packaging, commissions, and 12-month repeat customer LTV are unobserved.
-4. **SUTVA / Possible Cannibalization:** Within-city DiD does not separate market expansion from share-stealing against control restaurants in the same city.
-5. **Channel & Event Gaps:** Zero `web` rows exist in `ad_clicks.csv`, and `ad_impressions.csv` has no platform breakdown; IPW weighting exhibits a mild early pre-trend lag (*p* = `0.0113`) in Wave 2 cohorts.
+The project has undergone backend, frontend, and Streamlit validation.
+
+| Verification | Result |
+|---|---|
+| Backend pytest suite | 182 passed |
+| Streamlit smoke tests | 7 passed |
+| Frontend production build | Passed |
+| Budget Optimizer API validation | City, campaign, and cuisine |
+| Budget conservation | Verified |
+| Campaign budget caps | Verified |
+| Kolkata guardrail | Verified |
+| Error-state handling | Verified |
+
+The tests cover the existing analytics functionality and the Budget Optimizer integration.
 
 ---
 
-## Documentation Index
+## 12. Deployment
 
-- [AI Analyst Architecture](docs/ai_architecture.md)
-- [Causal Methodology](docs/causal_methodology.md)
-- [Incrementality Report](docs/incrementality_report.md)
-- [Robustness & Kolkata Sensitivity](docs/robustness_report.md)
-- [Dashboard Guide](docs/dashboard_guide.md)
-- [Data Quality Audit](docs/data_quality_report.md)
-- [Cleaning Decisions Log](docs/cleaning_decisions.md)
-- [Semantic Metric Definitions](docs/metric_definitions.md)
-- [15 Business Questions & SQL](docs/business_question_answers.md)
+AdTruth AI is deployed across three production services.
+
+| Service | Platform |
+|---|---|
+| FastAPI backend | Render |
+| Standalone React dashboard | Vercel |
+| Embedded React dashboard | Streamlit Cloud |
+
+**Backend:** https://adtruth-ai.onrender.com
+
+**Vercel:** https://adtruth-ai-web.vercel.app/
+
+**Streamlit:** https://adtruth-ai-8sjsgxfknpbqymwkz5wytk.streamlit.app/
+
+---
+
+## 13. Known Limitations
+
+- Boost adoption is not randomized; causal interpretation depends on conditional parallel trends and the absence of unobserved time-varying confounders.
+- The 95% confidence interval for iROAS includes 1.0x.
+- Net margin, food costs, packaging, commissions, and long-term repeat-customer LTV are not observed.
+- Possible interference and cannibalization between restaurants within the same city cannot be fully separated.
+- The dataset has channel and platform breakdown limitations.
+- IPW exhibits a mild early pre-trend lag in Wave 2 cohorts.
+
+These limitations are disclosed to prevent overinterpretation of the results.
+
+---
+
+## 14. Documentation
+
+The `docs/` directory contains analytical and technical documentation, including:
+
+- AI Analyst Architecture
+- Causal Methodology
+- Incrementality Report
+- Robustness and Kolkata Sensitivity
+- Dashboard Guide
+- Data Quality Audit
+- Cleaning Decisions Log
+- Semantic Metric Definitions
+- 15 Business Questions and SQL Evidence
+- **Executive Readout:** [docs/M7_EXECUTIVE_READOUT.pdf](docs/M7_EXECUTIVE_READOUT.pdf)
+
+---
+
+## 15. Project Objective
+
+AdTruth AI aims to help restaurant marketplaces distinguish attributed advertising performance from genuine incremental business impact.
+
+By combining reliable data engineering, causal inference, transparent analytics, and grounded AI, the platform supports more responsible advertising measurement and evidence-based budget decisions.
+
+**Built for AI-Open Round 2 — Tomato Ads Challenge.**
