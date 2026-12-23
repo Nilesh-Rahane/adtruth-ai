@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.config import Settings, get_settings
 from app.db.duckdb_manager import DuckDBManager
 from app.services.analytics_service import AnalyticsService
+from app.services.budget_optimizer_service import BudgetOptimizerService
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -17,6 +18,12 @@ def get_analytics_service(request: Request) -> AnalyticsService:
     settings: Settings = request.app.state.settings
     db_manager: DuckDBManager = request.app.state.db_manager
     return AnalyticsService(settings=settings, db_manager=db_manager)
+
+
+def get_budget_optimizer_service(request: Request) -> BudgetOptimizerService:
+    settings: Settings = request.app.state.settings
+    db_manager: DuckDBManager = request.app.state.db_manager
+    return BudgetOptimizerService(settings=settings, db_manager=db_manager)
 
 
 @router.get("/overview", summary="Executive KPIs, semantic metrics, and filterable weekly trend")
@@ -101,3 +108,22 @@ def analytics_questions(
         raise HTTPException(status_code=503, detail="Required analytics artifacts are not initialized.") from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Requested business question was not found.") from exc
+
+
+@router.get("/budget-optimizer", summary="Budget-conserving observational ad spend reallocation recommendations")
+def analytics_budget_optimizer(
+    group_by: Literal["city", "campaign", "cuisine"] = Query(default="city"),
+    city: Optional[str] = Query(default=None),
+    objective: Optional[str] = Query(default=None, pattern="^(orders|visibility)$"),
+    max_shift_pct: float = Query(default=0.25, ge=0.05, le=0.50),
+    service: BudgetOptimizerService = Depends(get_budget_optimizer_service),
+) -> Dict[str, Any]:
+    try:
+        return service.optimize_budget(
+            group_by=group_by,
+            city=city,
+            objective=objective,
+            max_shift_pct=max_shift_pct,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Required analytics artifacts are not initialized.") from exc

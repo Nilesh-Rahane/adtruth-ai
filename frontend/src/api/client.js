@@ -79,6 +79,14 @@ export const api = {
 
   questions: (questionId) =>
     request(`/api/v1/analytics/questions${questionId ? `?question_id=${questionId}` : ""}`),
+  budgetOptimizer: (params = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") qs.set(k, v);
+    });
+    const q = qs.toString();
+    return request(`/api/v1/analytics/budget-optimizer${q ? `?${q}` : ""}`);
+  },
 
   reports: () => request("/api/v1/analytics/reports"),
 

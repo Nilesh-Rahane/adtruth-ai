@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   X,
   Store,
+  SlidersHorizontal,
 } from "lucide-react";
 
 export const NAV_ITEMS = [
@@ -19,6 +20,7 @@ export const NAV_ITEMS = [
   { id: "campaigns", label: "Campaign Analytics", icon: Megaphone },
   { id: "cities", label: "City Performance", icon: MapPin },
   { id: "anomalies", label: "Anomaly Detective", icon: ShieldAlert },
+  { id: "optimizer", label: "Budget Optimizer", icon: SlidersHorizontal },
   { id: "analyst", label: "AI Analyst", icon: Bot },
   { id: "questions", label: "Business Questions", icon: HelpCircle },
   { id: "reports", label: "Reports", icon: FileText },

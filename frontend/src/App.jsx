@@ -11,6 +11,7 @@ import AnalystPage from "./pages/AnalystPage";
 import QuestionsPage from "./pages/QuestionsPage";
 import ReportsPage from "./pages/ReportsPage";
 import RestaurantPortalPage from "./pages/RestaurantPortalPage";
+import BudgetOptimizerPage from "./pages/BudgetOptimizerPage";
 
 const PAGES = {
   overview: OverviewPage,
@@ -18,6 +19,7 @@ const PAGES = {
   campaigns: CampaignsPage,
   cities: CitiesPage,
   anomalies: AnomaliesPage,
+  optimizer: BudgetOptimizerPage,
   analyst: AnalystPage,
   questions: QuestionsPage,
   reports: ReportsPage,
